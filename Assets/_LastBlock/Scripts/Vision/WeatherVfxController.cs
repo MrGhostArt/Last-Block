@@ -35,6 +35,7 @@ namespace LastBlock.Vision
             var ps = go.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.loop = true;
+            main.useUnscaledTime = true;
             main.startLifetime = 1.15f;
             main.startSpeed = 0f;
             main.startSize3D = true;
@@ -75,6 +76,7 @@ namespace LastBlock.Vision
             var ps = go.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.loop = true;
+            main.useUnscaledTime = true;
             main.startLifetime = 4.5f;
             main.startSpeed = 0.35f;
             main.startSize = 0.06f;
@@ -112,9 +114,9 @@ namespace LastBlock.Vision
             if (_rainPs != null)
             {
                 var em = _rainPs.emission;
-                float targetRate = weather == WeatherType.ColdStorm ? 220f
-                    : weather == WeatherType.LightRain ? 90f
-                    : 0f;
+                float targetRate = weather == WeatherType.ColdStorm ? 235f
+                    : weather == WeatherType.LightRain ? 105f
+                    : (gm != null && !gm.IsGameRunning ? 75f : 0f);
                 if (indoors) targetRate *= 0.25f;
                 em.rateOverTime = targetRate;
             }

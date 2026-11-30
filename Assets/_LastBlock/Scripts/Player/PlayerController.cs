@@ -36,10 +36,13 @@ namespace LastBlock.Player
         public float FlashlightBattery { get; private set; } = 85f;
 
         public string ActiveInteractionPromptUk { get; private set; } = string.Empty;
+        public Transform HighlightedInteractableTransform { get; private set; }
+        public string CurrentBuildingNameUk { get; private set; } = string.Empty;
         public WorldContainer OpenWorldContainer { get; set; }
         public bool IsUiBlockingGameplay { get; set; }
 
         private SpriteRenderer _sr;
+        private SpriteRenderer _shadowSr;
         private Rigidbody2D _rb;
         private Light2D _flashlight;
         private FieldOfView2D _fov;
@@ -50,6 +53,9 @@ namespace LastBlock.Player
         private float _footstepTimer;
         private float _decoyCooldown;
         private bool _crouchToggled;
+        private float _stridePhase;
+        private float _bodyImpulseOffset;
+        private readonly HashSet<int> _discoveredBuildings = new HashSet<int>();
 
         public void Initialize(CityGenerator city, FieldOfView2D fov)
         {
@@ -59,6 +65,9 @@ namespace LastBlock.Player
 
             _sr = GetComponent<SpriteRenderer>();
             _sr.sortingLayerName = GameConstants.SortEntities;
+            var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+            if (litShader != null) _sr.sharedMaterial = new Material(litShader);
+            _shadowSr = ContactShadowUtility.AttachShadow(transform, new Vector2(0.05f, -0.14f), new Vector2(0.92f, 0.64f), 0.54f, 2);
 
             _rb = GetComponent<Rigidbody2D>();
             _rb.gravityScale = 0f;
@@ -119,6 +128,9 @@ namespace LastBlock.Player
             IsFlashlightOn = false;
             if (_flashlight != null) _flashlight.enabled = false;
             OpenWorldContainer = null;
+            _discoveredBuildings.Clear();
+            _discoveredBuildings.Add(0); // Starter Cabin already known
+            _bodyImpulseOffset = 0f;
 
             Health.ResetFullHealth();
             Inventory.PopulateStarterLoadout();
@@ -298,15 +310,50 @@ namespace LastBlock.Player
             }
         }
 
+        public void TriggerBodyImpulse(float forwardUnits)
+        {
+            _bodyImpulseOffset = Mathf.Clamp(forwardUnits, -0.22f, 0.24f);
+        }
+
+        private void LateUpdate()
+        {
+            if (_shadowSr != null)
+            {
+                _shadowSr.transform.position = transform.position + new Vector3(0.05f, -0.13f, 0f);
+                _shadowSr.transform.rotation = Quaternion.identity;
+            }
+        }
+
         private void UpdateAimAndVision()
         {
+            float dt = Time.deltaTime;
+            _bodyImpulseOffset = Mathf.Lerp(_bodyImpulseOffset, 0f, dt * 16f);
+
+            if (IsMoving)
+            {
+                float rate = CurrentStance == MoveStance.Sprint ? 15.5f : CurrentStance == MoveStance.Crouch ? 6.5f : 10.5f;
+                _stridePhase += dt * rate;
+            }
+            else
+            {
+                _stridePhase = Mathf.Lerp(_stridePhase, 0f, dt * 8f);
+            }
+
+            float strideSwayDeg = IsMoving
+                ? Mathf.Sin(_stridePhase) * (CurrentStance == MoveStance.Sprint ? 6.8f : CurrentStance == MoveStance.Crouch ? 2.4f : 4.2f)
+                : 0f;
+
+            float breathScale = CurrentStance == MoveStance.Crouch ? 0.93f : 1.0f;
+            breathScale += Mathf.Sin(Time.time * 2.6f) * 0.014f + _bodyImpulseOffset * 0.22f;
+            transform.localScale = new Vector3(breathScale, breathScale, 1f);
+
             Vector2 mouseWorld = GameInput.GetMouseWorldPosition(Camera.main);
             Vector2 delta = mouseWorld - (Vector2)transform.position;
             if (delta.sqrMagnitude > 0.002f && !IsUiBlockingGameplay)
             {
                 AimDirection = delta.normalized;
                 float angle = Mathf.Atan2(AimDirection.y, AimDirection.x) * Mathf.Rad2Deg;
-                transform.rotation = Quaternion.Euler(0f, 0f, angle);
+                transform.rotation = Quaternion.Euler(0f, 0f, angle + strideSwayDeg);
             }
 
             if (_fov != null)
@@ -328,13 +375,23 @@ namespace LastBlock.Player
 
             int bId = WorldGrid.GetBuildingIdAtWorld(transform.position);
             IsIndoors = bId >= 0;
+            CurrentBuildingNameUk = string.Empty;
             if (AudioManager.Instance != null)
                 AudioManager.Instance.SetIndoorState(IsIndoors);
 
             for (int i = 0; i < _city.Buildings.Count; i++)
             {
                 var b = _city.Buildings[i];
-                b.RoofController?.SetPlayerInside(b.Id == bId);
+                bool insideThis = b.Id == bId;
+                b.RoofController?.SetPlayerInside(insideThis);
+                if (insideThis)
+                {
+                    CurrentBuildingNameUk = b.NameUk;
+                    if (_discoveredBuildings.Add(b.Id))
+                    {
+                        GameEvents.RaiseToast($"Відкрито локацію: {b.NameUk}", MoodleSeverity.Green);
+                    }
+                }
             }
 
             // Check heat sources (active Campfires within 3.8 tiles)
@@ -464,8 +521,10 @@ namespace LastBlock.Player
             if (target == null)
             {
                 ActiveInteractionPromptUk = string.Empty;
+                HighlightedInteractableTransform = null;
                 return;
             }
+            HighlightedInteractableTransform = target.transform;
 
             if (target is DoorAndWindowInteractable portal)
             {
@@ -710,9 +769,11 @@ namespace LastBlock.Player
             if (eq?.Definition != null)
             {
                 if (eq.Definition.Category == ItemCategory.MeleeWeapon)
-                    spriteKey = "Entities/player_melee";
+                    spriteKey = eq.ItemId == "axe" ? "Entities/player_axe" : "Entities/player_melee";
                 else if (eq.Definition.Category == ItemCategory.RangedWeapon)
-                    spriteKey = eq.ItemId == "pistol" ? "Entities/player_pistol" : "Entities/player_rifle";
+                    spriteKey = eq.ItemId == "pistol" ? "Entities/player_pistol"
+                        : eq.ItemId == "shotgun" ? "Entities/player_shotgun"
+                        : "Entities/player_rifle";
             }
             _sr.sprite = SpriteRegistry.GetSprite(spriteKey);
         }

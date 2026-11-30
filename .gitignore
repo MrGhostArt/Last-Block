@@ -34,3 +34,6 @@
 sysinfo.txt
 Thumbs.db
 .DS_Store
+__pycache__/
+*.pyc
+/[Ss]creenshots/

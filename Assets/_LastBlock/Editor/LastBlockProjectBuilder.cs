@@ -134,7 +134,11 @@ namespace LastBlock.Editor
         {
             string[] tileNames =
             {
-                "tile_grass", "tile_dirt", "tile_asphalt", "tile_road_line", "tile_sidewalk",
+                "tile_grass", "tile_grass_2", "tile_grass_3", "tile_grass_flowers",
+                "tile_dirt", "tile_dirt_2",
+                "tile_asphalt", "tile_asphalt_2", "tile_asphalt_cracked",
+                "tile_road_line", "tile_road_crosswalk",
+                "tile_sidewalk", "tile_sidewalk_cracked",
                 "tile_wood_floor", "tile_creaky_wood", "tile_pharmacy_floor", "tile_store_floor",
                 "tile_bunker_floor", "wall_brick", "wall_concrete", "wall_wood",
                 "roof_shingles", "roof_metal", "roof_concrete"
@@ -249,6 +253,14 @@ namespace LastBlock.Editor
             var weatherGo = new GameObject("WeatherVfxController");
             weatherGo.transform.SetParent(gmGo.transform, false);
             weatherGo.AddComponent<WeatherVfxController>();
+
+            var ppGo = new GameObject("PostProcessingVolume2D");
+            ppGo.transform.SetParent(gmGo.transform, false);
+            ppGo.AddComponent<PostProcessingAtmosphereController>();
+
+            var vfxGo = new GameObject("CombatVfxManager");
+            vfxGo.transform.SetParent(gmGo.transform, false);
+            vfxGo.AddComponent<CombatVfxManager>();
 
             var cityGo = new GameObject("CityGenerator");
             cityGo.transform.SetParent(gmGo.transform, false);

@@ -59,6 +59,7 @@ namespace LastBlock.World
 
         private SpriteRenderer _sr;
         private Light2D _stationLight;
+        private SpriteRenderer _haloSr;
         private float _humTimer;
 
         public void Initialize(StationKind kind, string titleUk, bool startActive = false, int buildingId = -1)
@@ -77,11 +78,15 @@ namespace LastBlock.World
                 _stationLight = lightGo.AddComponent<Light2D>();
                 _stationLight.lightType = Light2D.LightType.Point;
                 _stationLight.color = new Color(1.0f, 0.62f, 0.24f, 1f);
-                _stationLight.pointLightOuterRadius = 6.5f;
+                _stationLight.pointLightOuterRadius = 6.8f;
                 _stationLight.pointLightInnerRadius = 1.2f;
-                _stationLight.intensity = startActive ? 1.15f : 0f;
+                _stationLight.intensity = startActive ? 1.25f : 0f;
                 _stationLight.shadowsEnabled = true;
                 _stationLight.shadowIntensity = 0.72f;
+
+                _haloSr = ContactShadowUtility.AttachLightHalo(
+                    transform, Vector2.zero, 4.6f, new Color(1.0f, 0.58f, 0.20f, 0.28f));
+                if (_haloSr != null) _haloSr.enabled = startActive;
             }
             else if (kind == StationKind.RainBarrel)
             {
@@ -222,13 +227,22 @@ namespace LastBlock.World
             {
                 if (IsActive)
                 {
-                    float flicker = 1.05f + Mathf.PerlinNoise(Time.time * 7.5f, transform.position.x) * 0.30f;
+                    float noise = Mathf.PerlinNoise(Time.unscaledTime * 7.5f, transform.position.x);
+                    float flicker = 1.08f + noise * 0.34f;
                     _stationLight.intensity = flicker;
                     _stationLight.enabled = true;
+                    if (_haloSr != null)
+                    {
+                        _haloSr.enabled = true;
+                        float s = 4.3f + noise * 0.65f;
+                        _haloSr.transform.localScale = new Vector3(s, s, 1f);
+                        _haloSr.color = new Color(1.0f, 0.58f, 0.20f, 0.22f + noise * 0.10f);
+                    }
                 }
                 else
                 {
                     _stationLight.enabled = false;
+                    if (_haloSr != null) _haloSr.enabled = false;
                 }
             }
             else if (Kind == StationKind.PortableGenerator && IsActive)

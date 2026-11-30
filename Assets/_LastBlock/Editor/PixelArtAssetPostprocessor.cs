@@ -16,8 +16,15 @@ namespace LastBlock.Editor
             if (!assetPath.StartsWith("Assets/Resources/Sprites/"))
                 return;
 
+            bool isSmoothFx = assetPath.Contains("fx_shadow_soft") ||
+                              assetPath.Contains("fx_light_halo") ||
+                              assetPath.Contains("fx_slash_arc");
+            bool isHiResEntity = assetPath.Contains("/player_") ||
+                                 assetPath.Contains("/zombie_") ||
+                                 assetPath.Contains("/corpse_");
+
             var importer = (TextureImporter)assetImporter;
-            importer.filterMode = FilterMode.Point;
+            importer.filterMode = isSmoothFx ? FilterMode.Bilinear : FilterMode.Point;
             importer.textureCompression = TextureImporterCompression.Uncompressed;
             importer.mipmapEnabled = false;
             importer.npotScale = TextureImporterNPOTScale.None;
@@ -34,10 +41,12 @@ namespace LastBlock.Editor
             importer.alphaIsTransparency = true;
             importer.isReadable = true;
 
-            if (assetPath.Contains("fx_circle_ring"))
+            if (assetPath.Contains("fx_circle_ring") || assetPath.Contains("fx_shadow_soft") || assetPath.Contains("fx_light_halo"))
                 importer.spritePixelsPerUnit = 64f;
             else if (assetPath.Contains("fx_white_pixel"))
                 importer.spritePixelsPerUnit = 4f;
+            else if (isHiResEntity)
+                importer.spritePixelsPerUnit = 42f;
             else
                 importer.spritePixelsPerUnit = GameConstants.PixelsPerUnit;
 

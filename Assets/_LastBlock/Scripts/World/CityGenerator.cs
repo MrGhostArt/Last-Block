@@ -165,6 +165,11 @@ namespace LastBlock.World
             if (sortingLayer == GameConstants.SortEntities)
                 tr.mode = TilemapRenderer.Mode.Individual;
 
+            // Ensure URP 2D Sprite-Lit-Default material is active so dynamic flashlight, muzzle & normal maps illuminate tiles!
+            var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+            if (litShader != null)
+                tr.sharedMaterial = new Material(litShader);
+
             if (withCollider)
             {
                 go.layer = GameConstants.LayerObstacles;
@@ -180,11 +185,28 @@ namespace LastBlock.World
 
         private void PaintTerrainAndRoads(int w, int h)
         {
-            Tile grassTile = SpriteRegistry.GetTile("Tiles/tile_grass");
-            Tile dirtTile = SpriteRegistry.GetTile("Tiles/tile_dirt");
-            Tile asphaltTile = SpriteRegistry.GetTile("Tiles/tile_asphalt");
+            Tile[] grassTiles =
+            {
+                SpriteRegistry.GetTile("Tiles/tile_grass"),
+                SpriteRegistry.GetTile("Tiles/tile_grass_2"),
+                SpriteRegistry.GetTile("Tiles/tile_grass_3"),
+                SpriteRegistry.GetTile("Tiles/tile_grass_flowers")
+            };
+            Tile[] dirtTiles =
+            {
+                SpriteRegistry.GetTile("Tiles/tile_dirt"),
+                SpriteRegistry.GetTile("Tiles/tile_dirt_2")
+            };
+            Tile[] asphaltTiles =
+            {
+                SpriteRegistry.GetTile("Tiles/tile_asphalt"),
+                SpriteRegistry.GetTile("Tiles/tile_asphalt_2"),
+                SpriteRegistry.GetTile("Tiles/tile_asphalt_cracked")
+            };
             Tile roadLineTile = SpriteRegistry.GetTile("Tiles/tile_road_line");
+            Tile crosswalkTile = SpriteRegistry.GetTile("Tiles/tile_road_crosswalk");
             Tile sidewalkTile = SpriteRegistry.GetTile("Tiles/tile_sidewalk");
+            Tile sidewalkCrackedTile = SpriteRegistry.GetTile("Tiles/tile_sidewalk_cracked");
 
             for (int x = 0; x < w; x++)
             {
@@ -199,29 +221,55 @@ namespace LastBlock.World
                     if (isHorizRoad || isVertRoad)
                     {
                         cell.Surface = SurfaceType.Asphalt;
-                        bool centerStripe = (isHorizRoad && y == 43 && x % 3 != 0 && !isVertRoad) ||
-                                            (isVertRoad && x == 44 && y % 3 != 0 && !isHorizRoad);
-                        _groundMap.SetTile(new Vector3Int(x, y, 0), centerStripe ? roadLineTile : asphaltTile);
+                        bool isCrosswalk = (isHorizRoad && (x == 39 || x == 40 || x == 48 || x == 49)) ||
+                                           (isVertRoad && (y == 39 || y == 40 || y == 48 || y == 49));
+                        bool centerStripe = !isCrosswalk && (
+                            (isHorizRoad && y == 43 && x % 3 != 0 && !isVertRoad) ||
+                            (isVertRoad && x == 44 && y % 3 != 0 && !isHorizRoad));
+
+                        if (isCrosswalk)
+                        {
+                            _groundMap.SetTile(new Vector3Int(x, y, 0), crosswalkTile);
+                        }
+                        else if (centerStripe)
+                        {
+                            _groundMap.SetTile(new Vector3Int(x, y, 0), roadLineTile);
+                        }
+                        else
+                        {
+                            double r = _rng.NextDouble();
+                            Tile chosenAsphalt = r < 0.62 ? asphaltTiles[0] : (r < 0.86 ? asphaltTiles[1] : asphaltTiles[2]);
+                            _groundMap.SetTile(new Vector3Int(x, y, 0), chosenAsphalt);
+                        }
                     }
                     else if (isHorizSidewalk || isVertSidewalk)
                     {
                         cell.Surface = SurfaceType.Concrete;
-                        _groundMap.SetTile(new Vector3Int(x, y, 0), sidewalkTile);
+                        Tile sw = _rng.NextDouble() < 0.28 ? sidewalkCrackedTile : sidewalkTile;
+                        _groundMap.SetTile(new Vector3Int(x, y, 0), sw);
                     }
                     else
                     {
-                        // Dirt path leading from Starter Cabin to main crossroad
-                        bool cabinDirtPath = (x >= 13 && x <= 15 && y >= 19 && y < 40) ||
-                                             (y >= 18 && y <= 20 && x >= 15 && x <= 42);
-                        if (cabinDirtPath || _rng.NextDouble() < 0.08)
+                        // Dirt path leading from Starter Cabin to main crossroad + campfire clearing (no isolated 1x1 squares!)
+                        bool cabinDirtPath = (x >= 13 && x <= 14 && y >= 8 && y < 40) ||
+                                             (y >= 18 && y <= 19 && x >= 14 && x <= 41) ||
+                                             (Vector2.Distance(new Vector2(x, y), new Vector2(16f, 8f)) <= 2.3f) ||
+                                             (x >= 56 && x <= 58 && y >= 66 && y <= 70);
+                        if (cabinDirtPath)
                         {
                             cell.Surface = SurfaceType.Dirt;
-                            _groundMap.SetTile(new Vector3Int(x, y, 0), dirtTile);
+                            Tile dt = _rng.NextDouble() < 0.45 ? dirtTiles[1] : dirtTiles[0];
+                            _groundMap.SetTile(new Vector3Int(x, y, 0), dt);
                         }
                         else
                         {
                             cell.Surface = SurfaceType.Grass;
-                            _groundMap.SetTile(new Vector3Int(x, y, 0), grassTile);
+                            double gr = _rng.NextDouble();
+                            Tile gt = gr < 0.46 ? grassTiles[0]
+                                : gr < 0.76 ? grassTiles[1]
+                                : gr < 0.91 ? grassTiles[2]
+                                : grassTiles[3];
+                            _groundMap.SetTile(new Vector3Int(x, y, 0), gt);
                         }
                     }
                 }
@@ -243,6 +291,9 @@ namespace LastBlock.World
 
             var bedGo = SpawnProp("World/prop_bed", 10, 16, true);
             bedGo.AddComponent<BedRestInteractable>();
+            SpawnFloorDecal("World/decal_rug", 13.5f, 13.5f, 0f);
+            SpawnProp("World/prop_table_wood", 15, 12, true);
+            SpawnProp("World/prop_chair", 14, 12, false);
             SpawnStation(StationKind.WaterSink, "Умивальник хатини", "World/prop_sink", 16, 16, false, b.Id);
             SpawnContainer("Схованка мешканця", "World/prop_crate", 10, 11, false, b.Id, new[]
             {
@@ -300,6 +351,10 @@ namespace LastBlock.World
             // Furnishings & loot
             var aptBed = SpawnProp("World/prop_bed", 18, 62, true);
             aptBed.AddComponent<BedRestInteractable>();
+            SpawnFloorDecal("World/decal_rug", 28.5f, 54.0f, 0f);
+            SpawnProp("World/prop_table_wood", 20, 53, true);
+            SpawnProp("World/prop_chair", 19, 53, false);
+            SpawnProp("World/prop_table_wood", 28, 62, true);
             SpawnStation(StationKind.WaterSink, "Кухонна мийка", "World/prop_sink", 18, 55, false, b.Id);
             SpawnContainer("Кухонний холодильник", "World/prop_fridge", 20, 55, true, b.Id, new[]
             {
@@ -465,6 +520,9 @@ namespace LastBlock.World
 
             var tenBed = SpawnProp("World/prop_bed", 76, 62, true);
             tenBed.AddComponent<BedRestInteractable>();
+            SpawnFloorDecal("World/decal_rug", 73.0f, 53.5f, 0f);
+            SpawnProp("World/prop_table_wood", 75, 53, true);
+            SpawnProp("World/prop_chair", 74, 53, false);
             SpawnContainer("Похідна сумка", "World/prop_crate", 70, 62, false, b.Id, new[]
             {
                 ItemInstance.Create("backpack", 1),
@@ -489,6 +547,13 @@ namespace LastBlock.World
             PlaceDoor(61, 75, true); // Locked military armory!
             PlaceDoor(57, 70, false);
             PlaceWindow(55, 70);
+
+            // Fortified military sandbag defensive line & fuel drums outside checkpoint entrance
+            SpawnProp("World/prop_sandbags", 54, 68, true);
+            SpawnProp("World/prop_sandbags", 55, 68, true);
+            SpawnProp("World/prop_sandbags", 59, 68, true);
+            SpawnProp("World/prop_sandbags", 60, 68, true);
+            SpawnProp("World/prop_barrel_rust", 62, 68, true);
 
             SpawnContainer("Армійський збройовий ящик", "World/prop_crate", 65, 78, false, b.Id, new[]
             {
@@ -686,6 +751,19 @@ namespace LastBlock.World
             sr.sortingOrder = 5;
         }
 
+        private GameObject SpawnFloorDecal(string spritePath, float worldX, float worldY, float angleDeg = 0f, int order = 1)
+        {
+            var go = new GameObject($"Decal_{spritePath}");
+            go.transform.SetParent(_worldRoot, false);
+            go.transform.position = new Vector3(worldX, worldY, 0f);
+            go.transform.rotation = Quaternion.Euler(0f, 0f, angleDeg);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = SpriteRegistry.GetSprite(spritePath);
+            sr.sortingLayerName = GameConstants.SortDecals;
+            sr.sortingOrder = order;
+            return go;
+        }
+
         private GameObject SpawnProp(string spritePath, int x, int y, bool blocksMovement, Vector2? customPivot = null)
         {
             var cell = GridData.GetCell(x, y);
@@ -699,8 +777,19 @@ namespace LastBlock.World
             sr.sprite = SpriteRegistry.GetSprite(spritePath, customPivot);
             sr.sortingLayerName = GameConstants.SortEntities;
 
+            var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+            if (litShader != null)
+                sr.sharedMaterial = new Material(litShader);
+
             var ys = go.AddComponent<YSortRenderer>();
             ys.IsStaticProp = true;
+
+            bool isTree = spritePath.Contains("tree");
+            ContactShadowUtility.AttachShadow(
+                go.transform,
+                isTree ? new Vector2(0.06f, -0.04f) : new Vector2(0.04f, -0.14f),
+                isTree ? new Vector2(1.35f, 0.85f) : new Vector2(0.95f, 0.62f),
+                isTree ? 0.52f : 0.44f);
 
             if (blocksMovement)
             {
@@ -788,10 +877,33 @@ namespace LastBlock.World
                 sl.shadowsEnabled = true;
                 sl.shadowIntensity = 0.6f;
                 sl.enabled = false;
+                var halo = ContactShadowUtility.AttachLightHalo(
+                    lGo.transform, Vector2.zero, 5.4f, new Color(1.0f, 0.76f, 0.40f, 0.24f));
+                if (halo != null) halo.enabled = false;
                 _streetLights.Add(sl);
             }
 
-            // Pine forest around SW Starter Cabin & perimeter
+            // Rain puddles on asphalt & scattered post-evacuation litter on sidewalks/alleys
+            int[,] puddleCoords = { { 31, 42 }, { 38, 45 }, { 45, 35 }, { 50, 44 }, { 43, 53 }, { 64, 43 } };
+            for (int p = 0; p < puddleCoords.GetLength(0); p++)
+            {
+                int px = puddleCoords[p, 0];
+                int py = puddleCoords[p, 1];
+                var pc = GridData.GetCell(px, py);
+                if (pc != null && !pc.IsWall && !pc.IsLowProp)
+                {
+                    pc.Surface = SurfaceType.Puddle;
+                    SpawnFloorDecal("Tiles/tile_puddle", px + 0.5f, py + 0.5f, 0f, 2);
+                }
+            }
+
+            int[,] trashCoords = { { 36, 40 }, { 48, 47 }, { 53, 49 }, { 65, 52 }, { 24, 49 }, { 41, 33 }, { 56, 37 } };
+            for (int t = 0; t < trashCoords.GetLength(0); t++)
+            {
+                SpawnFloorDecal("World/decal_trash", trashCoords[t, 0] + 0.5f, trashCoords[t, 1] + 0.5f, t * 37f, 2);
+            }
+
+            // Pine forest & wild bushes around SW Starter Cabin & perimeter
             for (int x = 4; x < w - 4; x += 3)
             {
                 for (int y = 4; y < h - 4; y += 3)
@@ -804,6 +916,10 @@ namespace LastBlock.World
                     if (forestZone && _rng.NextDouble() < 0.34)
                     {
                         SpawnProp("World/prop_tree_pine", x, y, true, new Vector2(0.5f, 0.18f));
+                    }
+                    else if (_rng.NextDouble() < 0.10)
+                    {
+                        SpawnProp("World/prop_bush", x, y, false, new Vector2(0.5f, 0.35f));
                     }
                 }
             }
@@ -835,6 +951,7 @@ namespace LastBlock.World
             sr.sortingLayerName = GameConstants.SortEntities;
             var ys = go.AddComponent<YSortRenderer>();
             ys.IsStaticProp = true;
+            ContactShadowUtility.AttachShadow(go.transform, new Vector2(0.05f, -0.10f), new Vector2(2.35f, 1.18f), 0.56f);
 
             var col = go.AddComponent<BoxCollider2D>();
             col.size = new Vector2(1.85f, 0.88f);

@@ -11,9 +11,9 @@ namespace LastBlock.Vision
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public class FieldOfView2D : MonoBehaviour
     {
-        public const int TotalRays360 = 160;
-        private const float OuterFogRadius = 42f;
-        private const float FeatherWidth = 0.55f;
+        public const int TotalRays360 = 256;
+        private const float OuterFogRadius = 46f;
+        private const float FeatherWidth = 0.92f;
 
         private Mesh _fogMesh;
         private Vector3[] _vertices;
@@ -58,9 +58,10 @@ namespace LastBlock.Vision
             _triangles = new int[TotalRays360 * 2 * 6]; // 2 quads per angular slice * 6 indices
             _rayHitDistances = new float[ringVerts];
 
-            Color clearFog = new Color(0.03f, 0.04f, 0.05f, 0.0f);
-            Color midFog = new Color(0.035f, 0.042f, 0.048f, 0.89f);
-            Color deepFog = new Color(0.025f, 0.030f, 0.036f, 0.93f);
+            // Deep linear-space charcoal-black so blind spots stay darker than night ambient in Unity 6 Linear space!
+            Color clearFog = new Color(0.003f, 0.004f, 0.006f, 0.0f);
+            Color midFog = new Color(0.003f, 0.004f, 0.006f, 0.84f);
+            Color deepFog = new Color(0.002f, 0.003f, 0.005f, 0.94f);
 
             for (int i = 0; i < ringVerts; i++)
             {
@@ -172,7 +173,8 @@ namespace LastBlock.Vision
             RaycastHit2D physHit = Physics2D.Raycast(origin, dir, maxDist, GameConstants.VisionBlockerMask);
             if (physHit.collider != null)
             {
-                dist = Mathf.Min(dist, physHit.distance + 0.08f);
+                // Extend slightly into the 1-tile wall face so brick/concrete walls are visible instead of blacked out
+                dist = Mathf.Min(dist, physHit.distance + 0.44f);
             }
 
             if (_grid != null)

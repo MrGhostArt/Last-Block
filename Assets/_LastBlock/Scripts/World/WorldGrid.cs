@@ -124,9 +124,11 @@ namespace LastBlock.World
         /// </summary>
         public float CastVisionRay(Vector2 origin, Vector2 dirNormalized, float maxDistance)
         {
-            const float stepSize = 0.16f;
+            const float stepSize = 0.14f;
             int maxSteps = Mathf.CeilToInt(maxDistance / stepSize);
             Vector2Int startCell = WorldToCell(origin);
+            var originCell = GetCell(startCell.x, startCell.y);
+            if (originCell != null) originCell.IsExplored = true;
 
             for (int i = 1; i <= maxSteps; i++)
             {
@@ -139,7 +141,7 @@ namespace LastBlock.World
                     if (cell == null || cell.CurrentlyBlocksVision)
                     {
                         if (cell != null) cell.IsExplored = true;
-                        return d;
+                        return Mathf.Min(maxDistance, d + 0.36f);
                     }
                     cell.IsExplored = true;
                 }

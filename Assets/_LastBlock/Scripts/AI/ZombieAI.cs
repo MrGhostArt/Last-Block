@@ -28,15 +28,23 @@ namespace LastBlock.AI
         private PlayerController _player;
         private FieldOfView2D _fov;
         private SpriteRenderer _sr;
+        private SpriteRenderer _shadowSr;
+        private Transform _hpBarRoot;
+        private SpriteRenderer _hpBgSr;
+        private SpriteRenderer _hpFillSr;
         private Rigidbody2D _rb;
 
         private readonly List<Vector2> _waypoints = new List<Vector2>();
         private int _waypointIndex;
         private Vector2 _targetInvestigatePos;
+        private Vector2 _lastHitDirection = Vector2.right;
         private float _repathTimer;
         private float _attackCooldown;
         private float _groanTimer;
         private float _staggerTimer;
+        private float _hitFlashTimer;
+        private float _hpBarVisibleTimer;
+        private float _stridePhase;
         private float _stateTimer;
 
         public bool IsDead => CurrentState == ZombieState.Dead;
@@ -53,6 +61,12 @@ namespace LastBlock.AI
             _fov = fov;
 
             _sr = GetComponent<SpriteRenderer>();
+            var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+            if (litShader != null) _sr.sharedMaterial = new Material(litShader);
+
+            _shadowSr = ContactShadowUtility.AttachShadow(transform, new Vector2(0.05f, -0.14f), new Vector2(0.94f, 0.64f), 0.50f, 1);
+            BuildWorldHealthBar();
+
             _rb = GetComponent<Rigidbody2D>();
             _rb.gravityScale = 0f;
             _rb.freezeRotation = true;
@@ -147,17 +161,78 @@ namespace LastBlock.AI
             _repathTimer = 0f;
         }
 
+        private void BuildWorldHealthBar()
+        {
+            var root = new GameObject("ZombieHealthBar");
+            root.transform.SetParent(transform, false);
+            _hpBarRoot = root.transform;
+
+            var bgGo = new GameObject("Bg");
+            bgGo.transform.SetParent(_hpBarRoot, false);
+            bgGo.transform.localScale = new Vector3(0.68f, 0.08f, 1f);
+            _hpBgSr = bgGo.AddComponent<SpriteRenderer>();
+            _hpBgSr.sprite = SpriteRegistry.WhitePixel;
+            _hpBgSr.sortingLayerName = GameConstants.SortWorldUI;
+            _hpBgSr.sortingOrder = 40;
+            _hpBgSr.color = new Color(0.08f, 0.09f, 0.10f, 0.86f);
+
+            var fillGo = new GameObject("Fill");
+            fillGo.transform.SetParent(_hpBarRoot, false);
+            fillGo.transform.localScale = new Vector3(0.64f, 0.05f, 1f);
+            _hpFillSr = fillGo.AddComponent<SpriteRenderer>();
+            _hpFillSr.sprite = SpriteRegistry.WhitePixel;
+            _hpFillSr.sortingLayerName = GameConstants.SortWorldUI;
+            _hpFillSr.sortingOrder = 41;
+            _hpFillSr.color = GameConstants.MoodleRed;
+
+            _hpBgSr.enabled = false;
+            _hpFillSr.enabled = false;
+        }
+
         private void Update()
         {
             if (IsDead) return;
 
+            float dt = Time.deltaTime;
+
             // Enforce 90° Raycast FoV visibility culling: zombies behind player's back or behind walls are unseen!
-            if (_fov != null && _sr != null)
+            bool visible = _fov == null || _fov.IsWorldPointVisible(transform.position);
+            if (_sr != null) _sr.enabled = visible;
+            if (_shadowSr != null)
             {
-                _sr.enabled = _fov.IsWorldPointVisible(transform.position);
+                _shadowSr.enabled = visible;
+                if (visible)
+                {
+                    _shadowSr.transform.position = transform.position + new Vector3(0.05f, -0.13f, 0f);
+                    _shadowSr.transform.rotation = Quaternion.identity;
+                }
             }
 
-            float dt = Time.deltaTime;
+            if (_hitFlashTimer > 0f)
+            {
+                _hitFlashTimer -= dt;
+                if (_sr != null)
+                    _sr.color = _hitFlashTimer > 0f ? new Color(1.0f, 0.48f, 0.44f, 1f) : Color.white;
+            }
+
+            if (_hpBarVisibleTimer > 0f)
+                _hpBarVisibleTimer -= dt;
+
+            if (_hpBarRoot != null)
+            {
+                bool showHp = visible && _hpBarVisibleTimer > 0f && CurrentHealth < MaxHealth;
+                _hpBgSr.enabled = showHp;
+                _hpFillSr.enabled = showHp;
+                if (showHp)
+                {
+                    _hpBarRoot.position = transform.position + new Vector3(0f, 0.56f, 0f);
+                    _hpBarRoot.rotation = Quaternion.identity;
+                    float pct = Mathf.Clamp01(CurrentHealth / Mathf.Max(1f, MaxHealth));
+                    _hpFillSr.transform.localScale = new Vector3(0.64f * pct, 0.05f, 1f);
+                    _hpFillSr.transform.localPosition = new Vector3(-0.32f * (1f - pct), 0f, 0f);
+                }
+            }
+
             if (_attackCooldown > 0f) _attackCooldown -= dt;
             if (_staggerTimer > 0f)
             {
@@ -301,9 +376,14 @@ namespace LastBlock.AI
                     : (CurrentState == ZombieState.InvestigateSound || CurrentState == ZombieState.InvestigateLight) ? 0.80f
                     : 1.0f;
 
-                _rb.linearVelocity = dir * (MoveSpeed * speedMult);
-                float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
-                transform.rotation = Quaternion.Lerp(transform.rotation, Quaternion.Euler(0f, 0f, angle), fdt * 10f);
+                float moveSpd = MoveSpeed * speedMult;
+                _rb.linearVelocity = dir * moveSpd;
+                _stridePhase += fdt * moveSpd * (Archetype == ZombieArchetype.Sprinter ? 5.8f : 4.2f);
+                float gaitSway = Archetype == ZombieArchetype.Sprinter
+                    ? Mathf.Sin(_stridePhase) * 9.5f
+                    : Mathf.Sin(_stridePhase) * 6.5f + Mathf.Cos(_stridePhase * 0.5f) * 3.0f;
+                float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg + gaitSway;
+                transform.rotation = Quaternion.Lerp(transform.rotation, Quaternion.Euler(0f, 0f, angle), fdt * 11f);
             }
             else
             {
@@ -335,6 +415,8 @@ namespace LastBlock.AI
 
             bool canFracture = Archetype == ZombieArchetype.ArmoredHazmat && roll > 0.65f;
             _player.Health.ApplyAnatomicalDamage(zone, AttackDamage, wType, canFracture);
+            TopDownCameraFollow.Instance?.AddTrauma(0.38f);
+            GameManager.Instance?.PostProcessing?.TriggerShockPulse(0.65f);
         }
 
         private void CheckSpikeTrapUnderfoot()
@@ -357,12 +439,19 @@ namespace LastBlock.AI
 
             CurrentHealth -= damage;
             _staggerTimer = 0.18f;
+            _hitFlashTimer = 0.095f;
+            _hpBarVisibleTimer = 3.2f;
+            if (_sr != null) _sr.color = new Color(1.0f, 0.45f, 0.40f, 1f);
+            if (knockbackImpulse.sqrMagnitude > 0.001f)
+                _lastHitDirection = knockbackImpulse.normalized;
+
             if (_rb != null)
             {
                 _rb.linearVelocity = Vector2.zero;
                 _rb.AddForce(knockbackImpulse, ForceMode2D.Impulse);
             }
 
+            CombatVfxManager.SpawnDirectionalBloodBurst(transform.position, _lastHitDirection);
             SpawnBloodSplatter(transform.position);
 
             if (CurrentHealth <= 0f)
@@ -382,12 +471,9 @@ namespace LastBlock.AI
             CurrentState = ZombieState.Dead;
             GameEvents.RaiseZombieNeutralized(Archetype, transform.position);
 
-            // Spawn blood decal & occasional pocket loot container
+            // Always leave persistent fallen corpse rotated along impact direction (with pocket loot ~50% of time)
             SpawnBloodSplatter(transform.position);
-            if (Random.value < 0.45f)
-            {
-                SpawnCorpseLootDrop();
-            }
+            SpawnFallenCorpse(Random.value < 0.50f);
 
             Destroy(gameObject);
         }
@@ -395,6 +481,7 @@ namespace LastBlock.AI
         private void SpawnBloodSplatter(Vector2 pos)
         {
             var go = new GameObject("BloodSplatter");
+            CityGenerator.ParentToRuntimeRoot(go);
             go.transform.position = new Vector3(pos.x + Random.Range(-0.2f, 0.2f), pos.y + Random.Range(-0.2f, 0.2f), 0f);
             go.transform.rotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
             var sr = go.AddComponent<SpriteRenderer>();
@@ -404,35 +491,46 @@ namespace LastBlock.AI
             Destroy(go, 180f);
         }
 
-        private void SpawnCorpseLootDrop()
+        private void SpawnFallenCorpse(bool withPocketLoot)
         {
-            var go = new GameObject("FallenInfectedLoot");
+            var go = new GameObject("FallenInfectedCorpse");
+            CityGenerator.ParentToRuntimeRoot(go);
             go.transform.position = transform.position;
-            go.layer = GameConstants.LayerInteractables;
-            go.tag = "Container";
+            float fallAngle = Mathf.Atan2(_lastHitDirection.y, _lastHitDirection.x) * Mathf.Rad2Deg + Random.Range(-18f, 18f);
+            go.transform.rotation = Quaternion.Euler(0f, 0f, fallAngle);
+
+            string corpseSprite = Archetype == ZombieArchetype.ArmoredHazmat ? "Entities/corpse_hazmat"
+                : Archetype == ZombieArchetype.Sprinter ? "Entities/corpse_sprinter"
+                : "Entities/corpse_walker";
 
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = SpriteRegistry.GetSprite("World/prop_corpse");
+            sr.sprite = SpriteRegistry.GetSprite(corpseSprite);
             sr.sortingLayerName = GameConstants.SortDecals;
             sr.sortingOrder = 4;
 
-            var col = go.AddComponent<CircleCollider2D>();
-            col.radius = 0.45f;
-            col.isTrigger = true;
-
-            var cont = go.AddComponent<WorldContainer>();
-            cont.ContainerTitleUk = $"Тіло ({Archetype.ToUkrainian()})";
-
-            if (Archetype == ZombieArchetype.ArmoredHazmat)
+            if (withPocketLoot)
             {
-                cont.Items.Add(ItemInstance.Create("sterile_bandage", 1));
-                cont.Items.Add(ItemInstance.Create("antibiotics", 1));
-            }
-            else
-            {
-                cont.Items.Add(ItemInstance.Create("dirty_rag", Random.Range(1, 3)));
-                if (Random.value < 0.35f) cont.Items.Add(ItemInstance.Create("painkillers", 1));
-                if (Random.value < 0.25f) cont.Items.Add(ItemInstance.Create("ammo_9mm", Random.Range(4, 9)));
+                go.layer = GameConstants.LayerInteractables;
+                go.tag = "Container";
+
+                var col = go.AddComponent<CircleCollider2D>();
+                col.radius = 0.48f;
+                col.isTrigger = true;
+
+                var cont = go.AddComponent<WorldContainer>();
+                cont.ContainerTitleUk = $"Тіло ({Archetype.ToUkrainian()})";
+
+                if (Archetype == ZombieArchetype.ArmoredHazmat)
+                {
+                    cont.Items.Add(ItemInstance.Create("sterile_bandage", 1));
+                    cont.Items.Add(ItemInstance.Create("antibiotics", 1));
+                }
+                else
+                {
+                    cont.Items.Add(ItemInstance.Create("dirty_rag", Random.Range(1, 3)));
+                    if (Random.value < 0.38f) cont.Items.Add(ItemInstance.Create("painkillers", 1));
+                    if (Random.value < 0.28f) cont.Items.Add(ItemInstance.Create("ammo_9mm", Random.Range(4, 9)));
+                }
             }
             Destroy(go, 240f);
         }

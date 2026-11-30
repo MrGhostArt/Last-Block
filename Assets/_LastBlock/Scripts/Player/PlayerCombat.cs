@@ -25,6 +25,8 @@ namespace LastBlock.Player
 
         public bool IsReloading => _isReloading;
         public float ReloadProgressNormalized { get; private set; }
+        public float CurrentSpreadDegrees { get; private set; } = 3f;
+        private float _shotBloomSpread;
 
         public void Initialize(PlayerController player)
         {
@@ -55,6 +57,18 @@ namespace LastBlock.Player
             float dt = Time.deltaTime;
             if (_attackCooldown > 0f) _attackCooldown -= dt;
             if (_shoveCooldown > 0f) _shoveCooldown -= dt;
+            if (_shotBloomSpread > 0f) _shotBloomSpread = Mathf.MoveTowards(_shotBloomSpread, 0f, dt * 18f);
+
+            if (_player != null && _player.Health != null)
+            {
+                var activeEq = _player.Inventory?.GetActiveEquippedItem();
+                float baseWep = (activeEq?.Definition != null && activeEq.Definition.Category == ItemCategory.RangedWeapon)
+                    ? activeEq.Definition.BaseSpreadDegrees
+                    : 2.5f;
+                float moveSway = _player.IsMoving ? (_player.CurrentStance == MoveStance.Sprint ? 8.5f : 3.5f) : 0f;
+                if (_player.CurrentStance == MoveStance.Crouch && !_player.IsMoving) moveSway = -1.2f;
+                CurrentSpreadDegrees = Mathf.Clamp(baseWep + _player.Health.AimSpreadPenaltyDegrees + moveSway + _shotBloomSpread, 1.2f, 28f);
+            }
 
             if (_isReloading)
             {
@@ -155,12 +169,13 @@ namespace LastBlock.Player
             _attackCooldown = def.CooldownSec;
             _player.Telemetry?.RecordShotFired();
 
-            // Calculate total spread: weapon base + pain/arm trauma + movement sway
+            // Calculate total spread: weapon base + pain/arm trauma + movement sway + rapid-fire bloom
             float moveSway = _player.IsMoving ? (_player.CurrentStance == MoveStance.Sprint ? 8.5f : 3.5f) : 0f;
             if (_player.CurrentStance == MoveStance.Crouch && !_player.IsMoving) moveSway = -1.2f;
-            float totalSpread = Mathf.Max(0.5f, def.BaseSpreadDegrees + _player.Health.AimSpreadPenaltyDegrees + moveSway);
+            float totalSpread = Mathf.Max(0.5f, def.BaseSpreadDegrees + _player.Health.AimSpreadPenaltyDegrees + moveSway + _shotBloomSpread);
+            _shotBloomSpread = Mathf.Min(12f, _shotBloomSpread + (def.Id == "shotgun" ? 6.5f : def.Id == "rifle" ? 2.6f : 3.2f));
 
-            Vector2 muzzleOrigin = (Vector2)transform.position + _player.AimDirection * 0.48f;
+            Vector2 muzzleOrigin = (Vector2)transform.position + _player.AimDirection * 0.56f;
             float baseAngle = Mathf.Atan2(_player.AimDirection.y, _player.AimDirection.x) * Mathf.Rad2Deg;
 
             int pellets = Mathf.Max(1, def.PelletsPerShot);
@@ -169,10 +184,16 @@ namespace LastBlock.Player
                 float jitter = Random.Range(-totalSpread * 0.5f, totalSpread * 0.5f);
                 float rad = (baseAngle + jitter) * Mathf.Deg2Rad;
                 Vector2 dir = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
-                Projectile2D.Spawn(muzzleOrigin, dir, 28f, def.Damage, def.KnockbackForce, def.RangeTiles, _player.WorldGrid);
+                Projectile2D.Spawn(muzzleOrigin, dir, 32f, def.Damage, def.KnockbackForce, def.RangeTiles, _player.WorldGrid);
             }
 
-            string sfx = def.Id == "shotgun" ? "shotgun_shot" : def.Id == "rifle" ? "rifle_shot" : "pistol_shot";
+            bool isShotgun = def.Id == "shotgun";
+            CombatVfxManager.SpawnShellCasing((Vector2)transform.position + _player.AimDirection * 0.18f, _player.AimDirection, isShotgun);
+            float kick = isShotgun ? 0.24f : (def.Id == "rifle" ? 0.13f : 0.10f);
+            TopDownCameraFollow.Instance?.AddRecoilKick(_player.AimDirection, kick);
+            _player.TriggerBodyImpulse(-0.13f);
+
+            string sfx = isShotgun ? "shotgun_shot" : def.Id == "rifle" ? "rifle_shot" : "pistol_shot";
             if (AudioManager.Instance != null)
                 AudioManager.Instance.PlayAtPosition(sfx, muzzleOrigin, 0.92f, 45f);
 
@@ -185,7 +206,11 @@ namespace LastBlock.Player
 
         private IEnumerator FlashMuzzleRoutine()
         {
-            if (_muzzleFlashSr != null) _muzzleFlashSr.enabled = true;
+            if (_muzzleFlashSr != null)
+            {
+                _muzzleFlashSr.transform.localScale = Vector3.one * Random.Range(0.85f, 1.25f);
+                _muzzleFlashSr.enabled = true;
+            }
             if (_muzzleLight != null) _muzzleLight.enabled = true;
             yield return new WaitForSeconds(0.055f);
             if (_muzzleFlashSr != null) _muzzleFlashSr.enabled = false;
@@ -217,6 +242,12 @@ namespace LastBlock.Player
             Vector2 origin = transform.position;
             Vector2 aim = _player.AimDirection;
             bool hitAnything = false;
+
+            Color arcTint = hasWeapon && meleeWeapon.ItemId == "axe"
+                ? new Color(1.0f, 0.88f, 0.82f, 0.92f)
+                : new Color(0.88f, 0.94f, 1.0f, 0.88f);
+            CombatVfxManager.SpawnMeleeSlash(origin, aim, range, arcTint, false);
+            _player.TriggerBodyImpulse(0.16f);
 
             // Detect Zombies and Windows/Doors in 85 degree forward melee arc
             Collider2D[] hits = Physics2D.OverlapCircleAll(origin + aim * (range * 0.45f), range * 0.78f);
@@ -253,6 +284,7 @@ namespace LastBlock.Player
                 }
                 if (AudioManager.Instance != null)
                     AudioManager.Instance.PlayAtPosition("melee_hit", origin + aim * 0.6f, 0.75f, 18f);
+                TopDownCameraFollow.Instance?.AddTrauma(0.22f);
                 if (AcousticSystem.Instance != null)
                     AcousticSystem.Instance.EmitSound(origin, noise * 1.35f, "Удар ближнього бою", true);
             }
@@ -277,6 +309,8 @@ namespace LastBlock.Player
 
             Vector2 origin = transform.position;
             Vector2 aim = _player.AimDirection;
+            CombatVfxManager.SpawnMeleeSlash(origin, aim, 1.05f, new Color(0.95f, 0.78f, 0.45f, 0.75f), true);
+            _player.TriggerBodyImpulse(0.14f);
             Collider2D[] hits = Physics2D.OverlapCircleAll(origin + aim * 0.55f, 1.05f, 1 << GameConstants.LayerInfected);
             for (int i = 0; i < hits.Length; i++)
             {

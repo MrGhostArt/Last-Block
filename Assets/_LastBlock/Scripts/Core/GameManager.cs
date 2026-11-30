@@ -36,6 +36,7 @@ namespace LastBlock.Core
         public FieldOfView2D FieldOfView { get; private set; }
         public DayNightLightingController Lighting { get; private set; }
         public WeatherVfxController WeatherVfx { get; private set; }
+        public PostProcessingAtmosphereController PostProcessing { get; private set; }
         public AIDirector Director { get; private set; }
 
         private int _survivorCounter = 1;
@@ -154,6 +155,14 @@ namespace LastBlock.Core
                 var wGo = new GameObject("WeatherVfxController");
                 wGo.transform.SetParent(transform, false);
                 WeatherVfx = wGo.AddComponent<WeatherVfxController>();
+            }
+
+            PostProcessing = FindAnyObjectByType<PostProcessingAtmosphereController>();
+            if (PostProcessing == null)
+            {
+                var ppGo = new GameObject("PostProcessingVolume2D");
+                ppGo.transform.SetParent(transform, false);
+                PostProcessing = ppGo.AddComponent<PostProcessingAtmosphereController>();
             }
 
             // 4. City Generator

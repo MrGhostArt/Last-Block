@@ -87,6 +87,7 @@ namespace LastBlock.UI
         {
             GameEvents.OnToastMessage -= HandleToast;
             GameEvents.OnPlayerDied -= HandlePlayerDied;
+            Cursor.visible = true;
         }
 
         private void Start()
@@ -279,13 +280,12 @@ namespace LastBlock.UI
                 Event.current.Use();
             }
 
-            // Virtual 1920x1080 resolution scaling for crisp layout at all window sizes
-            const float refW = 1920f;
-            const float refH = 1080f;
-            float scaleX = Screen.width / refW;
-            float scaleY = Screen.height / refH;
+            // Uniform aspect-ratio-safe UI scaling (prevents stretched text/icons on non-16:9 Game Views!)
+            float uiScale = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 1080f), 0.5f, 2.5f);
+            float refW = Screen.width / uiScale;
+            float refH = Screen.height / uiScale;
             Matrix4x4 prevMatrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scaleX, scaleY, 1f));
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
 
             var gm = GameManager.Instance;
             var player = gm != null ? gm.Player : null;
@@ -298,6 +298,7 @@ namespace LastBlock.UI
 
             if (CurrentModal == ActiveModalWindow.MainMenu)
             {
+                Cursor.visible = true;
                 DrawMainMenuModal(refW, refH);
                 GUI.matrix = prevMatrix;
                 return;
@@ -305,6 +306,7 @@ namespace LastBlock.UI
 
             if (CurrentModal == ActiveModalWindow.PermadeathMemorial)
             {
+                Cursor.visible = true;
                 DrawPermadeathMemorialModal(refW, refH, player);
                 GUI.matrix = prevMatrix;
                 return;
@@ -313,6 +315,10 @@ namespace LastBlock.UI
             bool mouseInHudRect = false;
             if (player != null)
             {
+                if (CurrentModal == ActiveModalWindow.None)
+                {
+                    DrawWorldInteractionMarker(uiScale, refH, player);
+                }
                 mouseInHudRect = DrawGameplayHud(refW, refH, gm, player);
             }
 
@@ -337,6 +343,13 @@ namespace LastBlock.UI
                     break;
             }
 
+            bool showTacticalCrosshair = CurrentModal == ActiveModalWindow.None && !mouseInHudRect && player != null;
+            Cursor.visible = !showTacticalCrosshair;
+            if (showTacticalCrosshair)
+            {
+                DrawTacticalReticle(player);
+            }
+
             DrawToastNotifications(refW, refH);
 
             if (player != null)
@@ -355,103 +368,118 @@ namespace LastBlock.UI
             bool hovered = false;
             bool leftHanded = GameInput.Handedness == HudHandedness.LeftHanded;
 
-            // A. Vitals Panel (Top-Left for RightHanded, Top-Right for LeftHanded)
+            // A. Compact Vitals Panel (Top-Left for RightHanded, Top-Right for LeftHanded)
             Rect vitalsRect = leftHanded
-                ? new Rect(refW - 356f, 16f, 340f, 210f)
-                : new Rect(16f, 16f, 340f, 210f);
-            GUI.Box(vitalsRect, GUIContent.none, _panelStyle);
+                ? new Rect(refW - 312f, 14f, 298f, 168f)
+                : new Rect(14f, 14f, 298f, 168f);
+            DrawSolidRect(vitalsRect, new Color(0.085f, 0.095f, 0.105f, 0.84f));
+            DrawRectOutline(vitalsRect, new Color(0.28f, 0.31f, 0.32f, 0.9f), 1f);
+            DrawSolidRect(new Rect(vitalsRect.x, vitalsRect.y, 4f, vitalsRect.height), GameConstants.ColorOlive);
             hovered |= vitalsRect.Contains(guiMouse);
 
             var h = player.Health;
-            GUI.Label(new Rect(vitalsRect.x + 12, vitalsRect.y + 8, 316, 22),
+            GUI.Label(new Rect(vitalsRect.x + 12, vitalsRect.y + 6, 278, 20),
                 $"БІОМОНІТОР // {player.Telemetry.SurvivorCodeName}", _headerLabelStyle);
 
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 36, 316, 20),
+            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 30, 276, 18),
                 $"ЗДОРОВ'Я: {h.CoreHealth:F0}/100", h.CoreHealth / 100f, GameConstants.MoodleRed);
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 62, 316, 20),
-                $"КРОВ: {h.BloodMl:F0} / 5000 мл", h.BloodMl / 5000f, new Color(0.62f, 0.16f, 0.16f, 1f));
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 88, 316, 20),
+            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 52, 276, 17),
+                $"КРОВ: {h.BloodMl:F0} мл", h.BloodMl / 5000f, new Color(0.62f, 0.16f, 0.16f, 1f));
+            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 73, 276, 17),
                 $"ВИТРИВАЛІСТЬ: {h.Stamina:F0}%", h.Stamina / 100f, GameConstants.ColorOlive);
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 114, 154, 18),
+            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 95, 134, 16),
                 $"СИТІСТЬ: {h.Hunger:F0}%", h.Hunger / 100f, new Color(0.68f, 0.50f, 0.22f, 1f));
-            DrawBar(new Rect(vitalsRect.x + 174, vitalsRect.y + 114, 154, 18),
+            DrawBar(new Rect(vitalsRect.x + 154, vitalsRect.y + 95, 134, 16),
                 $"ВОДА: {h.Thirst:F0}%", h.Thirst / 100f, new Color(0.26f, 0.50f, 0.64f, 1f));
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 138, 154, 18),
+            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 115, 134, 16),
                 $"ЕНЕРГІЯ: {h.Energy:F0}%", h.Energy / 100f, GameConstants.ColorConcrete);
-            DrawBar(new Rect(vitalsRect.x + 174, vitalsRect.y + 138, 154, 18),
+            DrawBar(new Rect(vitalsRect.x + 154, vitalsRect.y + 115, 134, 16),
                 $"ЛІХТАР [F]: {player.FlashlightBattery:F0}%", player.FlashlightBattery / 100f,
                 player.IsFlashlightOn ? GameConstants.MoodleYellow : GameConstants.ColorConcrete);
 
-            string envLine = $"Темп: {h.BodyTempC:F1}°C  |  Вологість: {h.ClothingWetness:F0}%  |  {player.CurrentStance.ToUkrainian()}";
-            GUI.Label(new Rect(vitalsRect.x + 12, vitalsRect.y + 166, 316, 36), envLine, _smallLabelStyle);
+            string envLine = $"{h.BodyTempC:F1}°C • Волог: {h.ClothingWetness:F0}% • {player.CurrentStance.ToUkrainian()}";
+            GUI.Label(new Rect(vitalsRect.x + 12, vitalsRect.y + 138, 276, 24), envLine, _smallLabelStyle);
 
-            // B. Center-Top Sector Clock, Infrastructure & Minimap (Lab 1 Slide 2 layout!)
-            Rect clockRect = new Rect((refW - 360f) * 0.5f, 16f, 360f, 192f);
-            GUI.Box(clockRect, GUIContent.none, _panelStyle);
+            // B. Sleek Center-Top Sector Clock, Tactical Radar & Objective Banner
+            Rect clockRect = new Rect((refW - 344f) * 0.5f, 14f, 344f, 148f);
+            DrawSolidRect(clockRect, new Color(0.085f, 0.095f, 0.105f, 0.84f));
+            DrawRectOutline(clockRect, new Color(0.28f, 0.31f, 0.32f, 0.9f), 1f);
             hovered |= clockRect.Contains(guiMouse);
 
             int hh = Mathf.FloorToInt(gm.HourOfDay) % 24;
             int mm = Mathf.FloorToInt((gm.HourOfDay - Mathf.Floor(gm.HourOfDay)) * 60f);
-            GUI.Label(new Rect(clockRect.x + 12, clockRect.y + 8, 336, 22),
-                $"СЕКТОР-7Д  |  ДЕНЬ {gm.CurrentDay}  |  {hh:D2}:{mm:D2}", _headerLabelStyle);
+            GUI.Label(new Rect(clockRect.x + 12, clockRect.y + 6, 320, 20),
+                $"СЕКТОР-7Д  •  ДЕНЬ {gm.CurrentDay}  •  {hh:D2}:{mm:D2}  ({gm.CurrentWeather.ToUkrainian()})", _headerLabelStyle);
 
-            // Minimap square on left of center card
-            Rect mapRect = new Rect(clockRect.x + 12, clockRect.y + 36, 142, 142);
-            DrawSolidRect(mapRect, new Color(0.06f, 0.07f, 0.08f, 1f));
+            // Zoomed local Radar square on left of center card
+            Rect mapRect = new Rect(clockRect.x + 10, clockRect.y + 30, 108, 108);
+            DrawSolidRect(mapRect, new Color(0.05f, 0.06f, 0.07f, 1f));
             if (_minimapTex != null)
                 GUI.DrawTexture(mapRect, _minimapTex, ScaleMode.StretchToFill);
+            DrawRectOutline(mapRect, GameConstants.ColorOlive, 1f);
 
-            // Infrastructure & World Status next to Minimap
-            float infoX = clockRect.x + 164;
-            GUI.Label(new Rect(infoX, clockRect.y + 36, 186, 20),
-                $"Погода: {gm.CurrentWeather.ToUkrainian()}", _bodyLabelStyle);
-
-            DrawStatusPill(new Rect(infoX, clockRect.y + 62, 182, 22),
-                gm.IsWaterUtilityOnline ? "ВОДОПРОВІД: НОРМА" : "ВОДОПРОВІД: ВИМКНЕНО",
+            // Infrastructure & Acoustics next to Minimap
+            float infoX = clockRect.x + 128;
+            DrawStatusPill(new Rect(infoX, clockRect.y + 32, 204, 20),
+                gm.IsWaterUtilityOnline ? "ВОДА: АКТИВНА" : "ВОДА: ВИМКНЕНО",
                 gm.IsWaterUtilityOnline ? GameConstants.MoodleGreen : GameConstants.MoodleRed);
 
-            DrawStatusPill(new Rect(infoX, clockRect.y + 90, 182, 22),
-                gm.IsPowerGridOnline ? "ЕЛЕКТРОМЕРЕЖА: НОРМА" : "ЕЛЕКТРОМЕРЕЖА: КОЛАПС",
+            DrawStatusPill(new Rect(infoX, clockRect.y + 56, 204, 20),
+                gm.IsPowerGridOnline ? "СВІТЛО: АКТИВНЕ" : "СВІТЛО: КОЛАПС",
                 gm.IsPowerGridOnline ? GameConstants.MoodleGreen : GameConstants.MoodleRed);
 
             float noiseR = AcousticSystem.Instance != null ? AcousticSystem.Instance.LastPlayerSoundRadius : 0f;
             Color noiseCol = noiseR >= 25f ? GameConstants.MoodleRed : noiseR >= 8f ? GameConstants.MoodleYellow : GameConstants.MoodleGreen;
-            DrawBar(new Rect(infoX, clockRect.y + 122, 182, 20),
-                $"АКУСТИКА: {noiseR:F1} тайл.", Mathf.Clamp01(noiseR / 45f), noiseCol);
+            DrawBar(new Rect(infoX, clockRect.y + 82, 204, 18),
+                $"ШУМ: {noiseR:F1} м", Mathf.Clamp01(noiseR / 45f), noiseCol);
 
-            string locState = player.IsIndoors ? "У ПРИМІЩЕННІ (Дах сховано)" : "НА ВУЛИЦІ (Огляд 90°)";
-            GUI.Label(new Rect(infoX, clockRect.y + 148, 184, 32), locState, _smallLabelStyle);
+            string locState = player.IsIndoors && !string.IsNullOrEmpty(player.CurrentBuildingNameUk)
+                ? $"📍 {player.CurrentBuildingNameUk}"
+                : "📍 Вулиці Сектора-7Д";
+            GUI.Label(new Rect(infoX, clockRect.y + 106, 206, 28), locState, _smallLabelStyle);
 
-            // C. Quick Navigation & Status Moodlets (Opposite side of Vitals!)
-            float navX = leftHanded ? 16f : refW - 336f;
-            Rect navRect = new Rect(navX, 16f, 320f, 76f);
-            GUI.Box(navRect, GUIContent.none, _panelStyle);
+            // Active Survival Objective Pill directly below top-center card
+            string objectiveText = EvaluateCurrentObjectiveUk(gm, player);
+            Rect objRect = new Rect((refW - 500f) * 0.5f, clockRect.yMax + 6f, 500f, 26f);
+            DrawSolidRect(objRect, new Color(0.08f, 0.095f, 0.105f, 0.80f));
+            Color objAccent = h.FindMostUrgentBleedingZone().HasValue ? GameConstants.MoodleRed : GameConstants.MoodleYellow;
+            DrawSolidRect(new Rect(objRect.x, objRect.y, 4f, objRect.height), objAccent);
+            GUI.Label(new Rect(objRect.x + 10f, objRect.y + 4f, objRect.width - 16f, 20f), objectiveText, _smallLabelStyle);
+
+            // C. Quick Navigation & Compact Status Moodlets (Opposite side of Vitals!)
+            float navX = leftHanded ? 14f : refW - 304f;
+            Rect navRect = new Rect(navX, 14f, 290f, 70f);
+            DrawSolidRect(navRect, new Color(0.085f, 0.095f, 0.105f, 0.84f));
+            DrawRectOutline(navRect, new Color(0.28f, 0.31f, 0.32f, 0.9f), 1f);
             hovered |= navRect.Contains(guiMouse);
 
-            if (GUI.Button(new Rect(navX + 8, 24, 148, 26), $"[{GameInput.GetBoundKey(GameActionKey.ToggleInventory)}] Інвентар", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 8, 20, 134, 25), $"[{GameInput.GetBoundKey(GameActionKey.ToggleInventory)}] Інвентар", _buttonStyle))
                 ToggleGameplayModal(ActiveModalWindow.InventoryAndCraft, player);
-            if (GUI.Button(new Rect(navX + 164, 24, 148, 26), $"[{GameInput.GetBoundKey(GameActionKey.ToggleMedical)}] Медицина ({h.TotalActiveWoundCount})", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 148, 20, 134, 25), $"[{GameInput.GetBoundKey(GameActionKey.ToggleMedical)}] Медицина ({h.TotalActiveWoundCount})", _buttonStyle))
                 ToggleGameplayModal(ActiveModalWindow.AnatomicalMedicine, player);
-            if (GUI.Button(new Rect(navX + 8, 56, 148, 26), $"[{GameInput.GetBoundKey(GameActionKey.ToggleJournal)}] Журнал", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 8, 50, 134, 25), $"[{GameInput.GetBoundKey(GameActionKey.ToggleJournal)}] Журнал", _buttonStyle))
                 ToggleGameplayModal(ActiveModalWindow.ProfileAndJournal, player);
-            if (GUI.Button(new Rect(navX + 164, 56, 148, 26), "[Esc] Налаштування", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 148, 50, 134, 25), "[Esc] Меню", _buttonStyle))
             {
                 CurrentModal = ActiveModalWindow.SettingsAndKeys;
                 gm.SetPaused(true);
             }
 
-            // Status Moodlets Stack (Green = Normal, Yellow = Attention, Red = Critical)
-            float moodleY = 100f;
-            for (int i = 0; i < Mathf.Min(_moodles.Count, 7); i++)
+            // Compact Status Moodlets Stack (only show Yellow/Red warnings + up to 5 items so screen stays clean!)
+            float moodleY = 92f;
+            int shownMoodles = 0;
+            for (int i = 0; i < _moodles.Count && shownMoodles < 5; i++)
             {
                 var m = _moodles[i];
-                Rect mr = new Rect(navX, moodleY, 320f, 44f);
-                GUI.Box(mr, GUIContent.none, _panelStyle);
+                if (m.Severity == MoodleSeverity.Green && _moodles.Count > 1) continue;
+                Rect mr = new Rect(navX, moodleY, 290f, 38f);
+                DrawSolidRect(mr, new Color(0.085f, 0.095f, 0.105f, 0.82f));
                 Color sevCol = GetSeverityColor(m.Severity);
-                DrawSolidRect(new Rect(mr.x, mr.y, 7f, mr.height), sevCol);
-                GUI.Label(new Rect(mr.x + 14, mr.y + 3, 298, 18), m.TitleUk, _headerLabelStyle);
-                GUI.Label(new Rect(mr.x + 14, mr.y + 21, 298, 20), m.DetailUk, _smallLabelStyle);
-                moodleY += 48f;
+                DrawSolidRect(new Rect(mr.x, mr.y, 5f, mr.height), sevCol);
+                GUI.Label(new Rect(mr.x + 12, mr.y + 2, 272, 18), m.TitleUk, _headerLabelStyle);
+                GUI.Label(new Rect(mr.x + 12, mr.y + 18, 272, 18), m.DetailUk, _smallLabelStyle);
+                moodleY += 42f;
+                shownMoodles++;
             }
 
             // D. Interaction Prompt above Hotbar
@@ -1226,7 +1254,8 @@ namespace LastBlock.UI
 
         private void DrawMainMenuModal(float refW, float refH)
         {
-            DrawSolidRect(new Rect(0, 0, refW, refH), new Color(0.04f, 0.05f, 0.055f, 0.88f));
+            // Translucent dark tint so the live Sector-7D rainy drone flyover shines right behind the menu!
+            DrawSolidRect(new Rect(0, 0, refW, refH), new Color(0.025f, 0.032f, 0.040f, 0.52f));
 
             Rect card = new Rect((refW - 680f) * 0.5f, (refH - 540f) * 0.5f, 680f, 540f);
             GUI.Box(card, GUIContent.none, _panelStyle);
@@ -1373,31 +1402,139 @@ namespace LastBlock.UI
             DrawSolidRect(new Rect(refW - 28f, 28f, 28f, refH - 56f), c);
         }
 
+        private string EvaluateCurrentObjectiveUk(GameManager gm, PlayerController player)
+        {
+            var h = player.Health;
+            var inv = player.Inventory;
+            if (h != null && h.FindMostUrgentBleedingZone().HasValue)
+                return "⚠ ТЕРМІНОВО: Зупиніть кровотечу бинтом [Q] або у вікні Медицини [H]!";
+
+            if (inv != null)
+            {
+                bool hasCrowbarOrGun = inv.CountItem("crowbar") > 0 || inv.CountItem("pistol") > 0 ||
+                                       inv.CountItem("shotgun") > 0 || inv.CountItem("rifle") > 0;
+                if (!hasCrowbarOrGun)
+                    return "ЦІЛЬ: Обшукайте Гастроном або Склад будматеріалів, щоб знайти Сталевий лом чи зброю";
+
+                if (inv.CountItem("sterile_bandage") + inv.CountItem("medkit") < 2)
+                    return "ЦІЛЬ: Поповніть медикаменти в Аптеці «ФАРМА-7» (північний схід перехрестя)";
+
+                if (gm != null && !gm.IsWaterUtilityOnline && inv.CountItem("clean_water") == 0)
+                    return "ЦІЛЬ: Водопровід вимкнено — зберіть дощову воду в бочці та прокип'ятіть біля вогнища [Tab]";
+
+                if (gm != null && !gm.IsPowerGridOnline && inv.CountItem("fuel_can") > 0)
+                    return "ЦІЛЬ: Електромережа впала — запустіть резервний дизель-генератор біля Аптеки";
+
+                if (inv.CountItem("shotgun") == 0 && inv.CountItem("rifle") == 0)
+                    return "ЦІЛЬ: Пробийтеся з ломом до зброярні військового Блокпоста «ПІВНІЧ»";
+            }
+
+            return "ЦІЛЬ: Утримуйте Сектор-7Д, зводьте барикади [B] у вузьких проходах та переживіть ніч";
+        }
+
+        private void DrawWorldInteractionMarker(float uiScale, float refH, PlayerController player)
+        {
+            var targetTr = player.HighlightedInteractableTransform;
+            Camera cam = Camera.main;
+            if (targetTr == null || cam == null) return;
+
+            Vector3 sp = cam.WorldToScreenPoint(targetTr.position);
+            if (sp.z <= 0f) return;
+
+            float gx = sp.x / uiScale;
+            float gy = refH - (sp.y / uiScale);
+            float pulse = 0.85f + Mathf.Sin(Time.unscaledTime * 6.5f) * 0.15f;
+            float half = 18f * pulse;
+            Color bracketCol = new Color(0.95f, 0.72f, 0.24f, 0.92f);
+
+            // Corner target brackets around world interactable
+            DrawSolidRect(new Rect(gx - half, gy - half, 7f, 2f), bracketCol);
+            DrawSolidRect(new Rect(gx - half, gy - half, 2f, 7f), bracketCol);
+            DrawSolidRect(new Rect(gx + half - 7f, gy - half, 7f, 2f), bracketCol);
+            DrawSolidRect(new Rect(gx + half - 2f, gy - half, 2f, 7f), bracketCol);
+            DrawSolidRect(new Rect(gx - half, gy + half - 2f, 7f, 2f), bracketCol);
+            DrawSolidRect(new Rect(gx - half, gy + half - 7f, 2f, 7f), bracketCol);
+            DrawSolidRect(new Rect(gx + half - 7f, gy + half - 2f, 7f, 2f), bracketCol);
+            DrawSolidRect(new Rect(gx + half - 2f, gy + half - 7f, 2f, 7f), bracketCol);
+
+            // Floating [E] badge above object
+            Rect badge = new Rect(gx - 15f, gy - half - 24f, 30f, 20f);
+            DrawSolidRect(badge, new Color(0.08f, 0.09f, 0.10f, 0.92f));
+            DrawRectOutline(badge, bracketCol, 1f);
+            GUI.Label(new Rect(badge.x + 5f, badge.y + 1f, 24f, 18f), "[E]", _headerLabelStyle);
+        }
+
+        private void DrawTacticalReticle(PlayerController player)
+        {
+            if (Event.current == null) return;
+            Vector2 m = Event.current.mousePosition;
+
+            float spread = player.Combat != null ? player.Combat.CurrentSpreadDegrees : 3f;
+            float gap = Mathf.Clamp(5f + spread * 1.65f, 6f, 42f);
+            float tickLen = 7f;
+
+            var eq = player.Inventory?.GetActiveEquippedItem();
+            bool isRanged = eq?.Definition != null && eq.Definition.Category == ItemCategory.RangedWeapon;
+            Color retCol = spread > 12f
+                ? new Color(0.95f, 0.36f, 0.28f, 0.92f)
+                : isRanged
+                    ? new Color(0.92f, 0.96f, 0.86f, 0.92f)
+                    : new Color(0.84f, 0.88f, 0.80f, 0.78f);
+
+            // Center precision dot + 4 dynamic spread ticks
+            DrawSolidRect(new Rect(m.x - 1f, m.y - 1f, 2f, 2f), retCol);
+            DrawSolidRect(new Rect(m.x - gap - tickLen, m.y - 1f, tickLen, 2f), retCol);
+            DrawSolidRect(new Rect(m.x + gap, m.y - 1f, tickLen, 2f), retCol);
+            DrawSolidRect(new Rect(m.x - 1f, m.y - gap - tickLen, 2f, tickLen), retCol);
+            DrawSolidRect(new Rect(m.x - 1f, m.y + gap, 2f, tickLen), retCol);
+
+            if (player.Combat != null && player.Combat.IsReloading)
+            {
+                Rect rBar = new Rect(m.x - 24f, m.y + gap + 12f, 48f, 5f);
+                DrawSolidRect(rBar, new Color(0f, 0f, 0f, 0.8f));
+                DrawSolidRect(new Rect(rBar.x, rBar.y, rBar.width * player.Combat.ReloadProgressNormalized, rBar.height), GameConstants.MoodleYellow);
+            }
+            else if (isRanged)
+            {
+                string ammoTxt = eq.AmmoInMag > 0 ? $"{eq.AmmoInMag}/{eq.Definition.MagazineSize}" : "[R]";
+                Color prev = GUI.color;
+                GUI.color = eq.AmmoInMag > 0 ? new Color(0.9f, 0.92f, 0.86f, 0.88f) : GameConstants.MoodleRed;
+                GUI.Label(new Rect(m.x + gap + 10f, m.y + 4f, 64f, 18f), ammoTxt, _smallLabelStyle);
+                GUI.color = prev;
+            }
+        }
+
         private void RefreshMinimapTexture(WorldGrid grid, Vector2 playerPos)
         {
-            int w = grid.Width;
-            int h = grid.Height;
-            if (_minimapTex == null || _minimapTex.width != w || _minimapTex.height != h)
+            const int radarSpan = 52; // Zoomed ±26 tiles local tactical radar!
+            const int halfSpan = radarSpan / 2;
+            if (_minimapTex == null || _minimapTex.width != radarSpan || _minimapTex.height != radarSpan)
             {
-                _minimapTex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+                _minimapTex = new Texture2D(radarSpan, radarSpan, TextureFormat.RGBA32, false)
                 {
                     filterMode = FilterMode.Point,
                     wrapMode = TextureWrapMode.Clamp
                 };
             }
 
-            var pixels = new Color32[w * h];
+            var pixels = new Color32[radarSpan * radarSpan];
             Vector2Int pCell = grid.WorldToCell(playerPos);
 
-            for (int y = 0; y < h; y++)
+            for (int ry = 0; ry < radarSpan; ry++)
             {
-                for (int x = 0; x < w; x++)
+                int wy = pCell.y - halfSpan + ry;
+                for (int rx = 0; rx < radarSpan; rx++)
                 {
-                    var cell = grid.GetCell(x, y);
+                    int wx = pCell.x - halfSpan + rx;
+                    var cell = grid.GetCell(wx, wy);
                     Color col;
-                    if (!cell.IsExplored && Vector2Int.Distance(new Vector2Int(x, y), pCell) > 10f)
+                    if (cell == null || (!cell.IsExplored && Vector2Int.Distance(new Vector2Int(wx, wy), pCell) > 6f))
                     {
-                        col = new Color(0.08f, 0.09f, 0.10f, 1f);
+                        col = new Color(0.055f, 0.065f, 0.075f, 1f);
+                    }
+                    else if (cell.Portal != null)
+                    {
+                        col = cell.Portal.IsWindow ? new Color(0.45f, 0.72f, 0.82f, 1f) : GameConstants.MoodleYellow;
                     }
                     else if (cell.IsWall)
                     {
@@ -1411,23 +1548,26 @@ namespace LastBlock.UI
                     {
                         col = new Color(0.26f, 0.28f, 0.31f, 1f);
                     }
+                    else if (cell.Surface == SurfaceType.Dirt)
+                    {
+                        col = new Color(0.32f, 0.26f, 0.20f, 1f);
+                    }
                     else
                     {
                         col = GameConstants.ColorOliveDark;
                     }
-                    pixels[y * w + x] = col;
+                    pixels[ry * radarSpan + rx] = col;
                 }
             }
 
-            // Player bright marker (3x3 pixels)
-            for (int dx = -1; dx <= 1; dx++)
+            // Player bright marker at center + aim direction pip
+            pixels[halfSpan * radarSpan + halfSpan] = new Color32(245, 252, 120, 255);
+            var player = GameManager.Instance != null ? GameManager.Instance.Player : null;
+            if (player != null)
             {
-                for (int dy = -1; dy <= 1; dy++)
-                {
-                    int px = Mathf.Clamp(pCell.x + dx, 0, w - 1);
-                    int py = Mathf.Clamp(pCell.y + dy, 0, h - 1);
-                    pixels[py * w + px] = new Color32(235, 245, 110, 255);
-                }
+                int ax = Mathf.Clamp(halfSpan + Mathf.RoundToInt(player.AimDirection.x * 2f), 0, radarSpan - 1);
+                int ay = Mathf.Clamp(halfSpan + Mathf.RoundToInt(player.AimDirection.y * 2f), 0, radarSpan - 1);
+                pixels[ay * radarSpan + ax] = new Color32(255, 255, 255, 255);
             }
 
             _minimapTex.SetPixels32(pixels);

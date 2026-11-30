@@ -40,11 +40,23 @@ namespace LastBlock.Core
         }
 
         /// <summary>
-        /// Loads a pixel-art sprite from Resources/Sprites/{relativePath} with exact 32 PPU and Point filtering.
+        /// Loads a pixel-art sprite from Resources/Sprites/{relativePath} with automatic PPU scaling and Point/Bilinear filtering.
         /// </summary>
-        public static Sprite GetSprite(string relativePath, Vector2? customPivot = null, float ppu = GameConstants.PixelsPerUnit)
+        public static Sprite GetSprite(string relativePath, Vector2? customPivot = null, float ppu = -1f)
         {
             Vector2 pivot = customPivot ?? new Vector2(0.5f, 0.5f);
+            bool isSmoothFx = relativePath.Contains("fx_shadow_soft") ||
+                              relativePath.Contains("fx_light_halo") ||
+                              relativePath.Contains("fx_slash_arc");
+            bool isHiResEntity = relativePath.StartsWith("Entities/player_") ||
+                                 relativePath.StartsWith("Entities/zombie_") ||
+                                 relativePath.StartsWith("Entities/corpse_");
+
+            if (ppu <= 0f)
+            {
+                ppu = isHiResEntity ? 42f : GameConstants.PixelsPerUnit;
+            }
+
             string cacheKey = $"{relativePath}_{pivot.x:F2}_{pivot.y:F2}_{ppu:F0}";
 
             if (_sprites.TryGetValue(cacheKey, out var cached) && cached != null)
@@ -54,7 +66,7 @@ namespace LastBlock.Core
             Texture2D tex = Resources.Load<Texture2D>(resPath);
             if (tex != null)
             {
-                tex.filterMode = FilterMode.Point;
+                tex.filterMode = isSmoothFx ? FilterMode.Bilinear : FilterMode.Point;
                 tex.wrapMode = TextureWrapMode.Clamp;
                 var spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), pivot, ppu);
                 spr.name = relativePath;
@@ -66,7 +78,7 @@ namespace LastBlock.Core
             if (directSprite != null)
             {
                 if (directSprite.texture != null)
-                    directSprite.texture.filterMode = FilterMode.Point;
+                    directSprite.texture.filterMode = isSmoothFx ? FilterMode.Bilinear : FilterMode.Point;
                 _sprites[cacheKey] = directSprite;
                 return directSprite;
             }

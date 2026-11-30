@@ -88,7 +88,16 @@ namespace LastBlock.Vision
                 var sls = city.StreetLights;
                 for (int i = 0; i < sls.Count; i++)
                 {
-                    if (sls[i] != null) sls[i].enabled = streetOn;
+                    if (sls[i] != null)
+                    {
+                        sls[i].enabled = streetOn;
+                        var haloTr = sls[i].transform.Find("VolumetricHalo");
+                        if (haloTr != null)
+                        {
+                            var hSr = haloTr.GetComponent<SpriteRenderer>();
+                            if (hSr != null) hSr.enabled = streetOn;
+                        }
+                    }
                 }
             }
 
