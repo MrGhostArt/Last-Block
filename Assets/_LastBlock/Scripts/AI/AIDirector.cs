@@ -47,24 +47,43 @@ namespace LastBlock.AI
             _player = player;
             _fov = fov;
             NoiseHeatLevel = 0f;
-            _hordeTimer = 95f;
+            _hordeTimer = 135f;
+            _ambientRespawnTimer = 32f;
 
             var rootGo = new GameObject("InfectedPopulation");
             rootGo.transform.SetParent(transform, false);
             _zombieRoot = rootGo.transform;
 
+            Vector2 playerStart = _player != null ? (Vector2)_player.transform.position : new Vector2(13.5f, 13.5f);
+
             if (initialSpawnPoints != null)
             {
+                var forcedOverrides = GameManager.Instance?.City?.ZombieArchetypeOverrides;
                 for (int i = 0; i < initialSpawnPoints.Count; i++)
                 {
                     Vector2 sp = initialSpawnPoints[i];
-                    if (_player != null && Vector2.Distance(sp, _player.transform.position) < 10f)
+                    bool isForced = forcedOverrides != null && forcedOverrides.TryGetValue(i, out _);
+
+                    // Keep a calm 16.5-tile safe buffer around Starter Cabin unless explicitly forced
+                    if (!isForced && Vector2.Distance(sp, playerStart) < 16.5f)
                         continue;
 
-                    ZombieArchetype arch = ChooseArchetypeForPosition(sp, 1);
-                    SpawnZombie(sp, arch);
+                    if (!TryResolveClearSpawnPosition(sp, out Vector2 clearPos))
+                        continue;
+
+                    // Prevent two zombies spawning stacked on top of each other
+                    if (IsTooCloseToExistingZombie(clearPos, 1.35f))
+                        continue;
+
+                    ZombieArchetype arch = (forcedOverrides != null && forcedOverrides.TryGetValue(i, out var forcedArch))
+                        ? forcedArch
+                        : ChooseArchetypeForPosition(clearPos, 1);
+                    SpawnZombie(clearPos, arch);
                 }
             }
+
+            // Ensure newly painted buildings (e.g. South House, Sheds) have sensible local guards even if no marker was placed yet
+            PopulateUnguardedBuildingsSensibly(playerStart);
         }
 
         public void ClearAllZombies()
@@ -137,13 +156,12 @@ namespace LastBlock.AI
             int spawned = 0;
             for (int i = 0; i < hordeSize; i++)
             {
-                Vector2 offset = Random.insideUnitCircle * 2.5f;
+                Vector2 offset = Random.insideUnitCircle * 3.0f;
                 Vector2 pos = hordeOrigin + offset;
-                var cell = _grid.GetCellAtWorld(pos);
-                if (cell != null && cell.IsWalkableForPlayer)
+                if (TryResolveClearSpawnPosition(pos, out Vector2 clearPos) && !IsTooCloseToExistingZombie(clearPos, 0.95f))
                 {
-                    var z = SpawnZombie(pos, ChooseArchetypeForPosition(pos, currentDay));
-                    z.OrderMigrateToward(_player.transform.position + (Vector3)(Random.insideUnitCircle * 5f));
+                    var z = SpawnZombie(clearPos, ChooseArchetypeForPosition(clearPos, currentDay));
+                    z.OrderMigrateToward(_player.transform.position + (Vector3)(Random.insideUnitCircle * 6f));
                     spawned++;
                 }
             }
@@ -186,23 +204,124 @@ namespace LastBlock.AI
         private bool TryPickDistantRoadSpawn(out Vector2 result)
         {
             Vector2 playerPos = _player != null ? (Vector2)_player.transform.position : new Vector2(20, 20);
-            for (int attempt = 0; attempt < 25; attempt++)
+            for (int attempt = 0; attempt < 36; attempt++)
             {
-                int x = Random.Range(8, _grid.Width - 8);
-                int y = Random.Range(8, _grid.Height - 8);
+                int x = Random.Range(6, _grid.Width - 6);
+                int y = Random.Range(6, _grid.Height - 6);
                 Vector2 cand = _grid.CellToWorldCenter(x, y);
                 float d = Vector2.Distance(cand, playerPos);
-                if (d < 19f || d > 38f) continue;
+                if (d < 25f || d > 46f) continue;
 
                 var cell = _grid.GetCell(x, y);
-                if (cell != null && cell.BuildingId == -1 && cell.IsWalkableForPlayer)
-                {
-                    result = cand;
-                    return true;
-                }
+                if (cell == null || cell.BuildingId != -1 || !cell.IsWalkableForPlayer || cell.Portal != null)
+                    continue;
+
+                // Never pop a newly spawned zombie inside the player's active Field of View!
+                if (_fov != null && _fov.IsWorldPointVisible(cand))
+                    continue;
+
+                if (IsPositionBlockedByPhysics(cand) || IsTooCloseToExistingZombie(cand, 1.5f))
+                    continue;
+
+                result = cand;
+                return true;
             }
             result = Vector2.zero;
             return false;
+        }
+
+        private bool TryResolveClearSpawnPosition(Vector2 desiredWorld, out Vector2 clearWorld)
+        {
+            clearWorld = desiredWorld;
+            if (_grid == null) return false;
+
+            Vector2Int originCell = _grid.WorldToCell(desiredWorld);
+            int targetBuildingId = _grid.GetBuildingIdAtWorld(desiredWorld);
+
+            for (int radius = 0; radius <= 3; radius++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    for (int dy = -radius; dy <= radius; dy++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != radius) continue;
+                        int cx = originCell.x + dx;
+                        int cy = originCell.y + dy;
+                        var cell = _grid.GetCell(cx, cy);
+                        if (cell == null || !cell.IsWalkableForPlayer || cell.Portal != null) continue;
+                        if (targetBuildingId >= 0 && cell.BuildingId != targetBuildingId) continue;
+
+                        Vector2 center = _grid.CellToWorldCenter(cx, cy);
+                        if (IsPositionBlockedByPhysics(center)) continue;
+
+                        clearWorld = center;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static bool IsPositionBlockedByPhysics(Vector2 worldPos)
+        {
+            int mask = (1 << GameConstants.LayerObstacles) | (1 << GameConstants.LayerLowObstacles);
+            return Physics2D.OverlapCircle(worldPos, 0.30f, mask) != null;
+        }
+
+        private bool IsTooCloseToExistingZombie(Vector2 pos, float minSpacing)
+        {
+            for (int i = 0; i < _activeZombies.Count; i++)
+            {
+                var z = _activeZombies[i];
+                if (z != null && !z.IsDead && Vector2.Distance(pos, z.transform.position) < minSpacing)
+                    return true;
+            }
+            return false;
+        }
+
+        private void PopulateUnguardedBuildingsSensibly(Vector2 playerStart)
+        {
+            var city = GameManager.Instance != null ? GameManager.Instance.City : null;
+            if (city == null || _grid == null) return;
+
+            for (int i = 0; i < city.Buildings.Count; i++)
+            {
+                var b = city.Buildings[i];
+                if (b.Id == 0) continue; // Never spawn inside Starter Cabin
+                if (Vector2.Distance(b.Bounds.center, playerStart) < 18f) continue;
+
+                // Check if this building already has at least one zombie inside or within 3 tiles
+                bool hasGuard = false;
+                for (int zIdx = 0; zIdx < _activeZombies.Count; zIdx++)
+                {
+                    var z = _activeZombies[zIdx];
+                    if (z == null) continue;
+                    Vector2 zp = z.transform.position;
+                    if (zp.x >= b.Bounds.xMin - 2f && zp.x <= b.Bounds.xMax + 2f &&
+                        zp.y >= b.Bounds.yMin - 2f && zp.y <= b.Bounds.yMax + 2f)
+                    {
+                        hasGuard = true;
+                        break;
+                    }
+                }
+
+                if (hasGuard) continue;
+
+                int area = b.Bounds.width * b.Bounds.height;
+                int desiredCount = area >= 64 ? 2 : 1;
+                int placed = 0;
+                for (int attempt = 0; attempt < 24 && placed < desiredCount; attempt++)
+                {
+                    int rx = Random.Range(b.Bounds.xMin + 1, b.Bounds.xMax - 1);
+                    int ry = Random.Range(b.Bounds.yMin + 1, b.Bounds.yMax - 1);
+                    Vector2 cand = _grid.CellToWorldCenter(rx, ry);
+                    if (TryResolveClearSpawnPosition(cand, out Vector2 clearPos) && !IsTooCloseToExistingZombie(clearPos, 2.0f))
+                    {
+                        SpawnZombie(clearPos, ChooseArchetypeForPosition(clearPos, 1));
+                        placed++;
+                    }
+                }
+            }
         }
     }
 }

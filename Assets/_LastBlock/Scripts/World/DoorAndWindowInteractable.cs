@@ -31,15 +31,26 @@ namespace LastBlock.World
         public bool CanPlayerPassThrough => BarricadeTier == 0 && (IsWindow ? (IsOpen || IsGlassBroken) : IsOpen);
         public bool BlocksVision => IsWindow ? BarricadeTier >= 2 : !IsOpen;
 
-        public void Initialize(WorldGrid grid, Vector2Int coords, bool isWindow, bool isLocked = false)
+        public void Initialize(WorldGrid grid, Vector2Int coords, bool isWindow, bool isLocked = false, bool preservePreconfiguredState = false)
         {
             _grid = grid;
             CellCoords = coords;
             IsWindow = isWindow;
             IsLocked = isLocked;
-            IsOpen = false;
-            IsGlassBroken = false;
-            BarricadeTier = 0;
+            if (!preservePreconfiguredState)
+            {
+                IsOpen = false;
+                IsGlassBroken = false;
+                BarricadeTier = 0;
+                BarricadeHealth = 0f;
+            }
+            else
+            {
+                BarricadeTier = Mathf.Clamp(BarricadeTier, 0, 3);
+                BarricadeHealth = BarricadeTier * 110f;
+                if (IsWindow && IsGlassBroken && BarricadeTier == 0)
+                    IsOpen = true;
+            }
             StructureHealth = isWindow ? 70f : 140f;
 
             _mainRenderer = GetComponent<SpriteRenderer>();
@@ -47,10 +58,12 @@ namespace LastBlock.World
             _collider = GetComponent<BoxCollider2D>();
             _collider.size = new Vector2(0.96f, 0.96f);
 
-            var barGo = new GameObject("BarricadeOverlay");
+            var existingBar = transform.Find("BarricadeOverlay");
+            GameObject barGo = existingBar != null ? existingBar.gameObject : new GameObject("BarricadeOverlay");
             barGo.transform.SetParent(transform, false);
             barGo.transform.localPosition = new Vector3(0f, 0f, -0.01f);
-            _barricadeRenderer = barGo.AddComponent<SpriteRenderer>();
+            _barricadeRenderer = barGo.GetComponent<SpriteRenderer>();
+            if (_barricadeRenderer == null) _barricadeRenderer = barGo.AddComponent<SpriteRenderer>();
             _barricadeRenderer.sortingLayerName = GameConstants.SortEntities;
 
             var ySort = gameObject.GetComponent<YSortRenderer>();

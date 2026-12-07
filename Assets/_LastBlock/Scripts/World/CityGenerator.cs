@@ -24,6 +24,14 @@ namespace LastBlock.World
     /// </summary>
     public class CityGenerator : MonoBehaviour
     {
+        public const string AuthoredTemplateName = "Sector7D_AuthoredTemplate";
+
+        [Header("Режим карти левел-дизайнера")]
+        [Tooltip("Якщо увімкнено і в CityGenerator є об'єкт Sector7D_AuthoredTemplate — гра завантажує вашу авторську карту замість процедурної генерації.")]
+        public bool UseAuthoredSceneMap = true;
+        [Tooltip("Відображати координатну сітку 10x10 та лінії живлення генераторів у Scene View")]
+        public bool ShowLevelDesignGizmos = true;
+
         public WorldGrid GridData { get; private set; }
         public Vector2 PlayerSpawnPosition { get; private set; }
 
@@ -31,12 +39,19 @@ namespace LastBlock.World
         private readonly List<WorldContainer> _containers = new List<WorldContainer>();
         private readonly List<WorldStation> _stations = new List<WorldStation>();
         private readonly List<Vector2> _zombieSpawnPoints = new List<Vector2>();
+        private readonly Dictionary<int, ZombieArchetype> _zombieArchetypeOverrides = new Dictionary<int, ZombieArchetype>();
 
         public IReadOnlyList<BuildingInstance> Buildings => _buildings;
         public IReadOnlyList<WorldContainer> Containers => _containers;
         public IReadOnlyList<WorldStation> Stations => _stations;
         public IReadOnlyList<Vector2> ZombieSpawnPoints => _zombieSpawnPoints;
+        public IReadOnlyDictionary<int, ZombieArchetype> ZombieArchetypeOverrides => _zombieArchetypeOverrides;
         public IReadOnlyList<Light2D> StreetLights => _streetLights;
+
+        /// <summary>
+        /// Optional Editor callback to resolve persistent Tile assets from Assets/_LastBlock/Tiles when unpacking template.
+        /// </summary>
+        public static System.Func<string, Tile.ColliderType, Tile> EditorTileAssetResolver;
 
         /// <summary>
         /// Parent for runtime debris (blood, dropped loot, traps, glass) so it is wiped with the sector on a new run.
@@ -56,7 +71,64 @@ namespace LastBlock.World
         private Tilemap _wallsMap;
         private System.Random _rng;
 
+        public Transform FindAuthoredTemplate()
+        {
+            return transform.Find(AuthoredTemplateName);
+        }
+
+        public bool HasAuthoredTemplate => FindAuthoredTemplate() != null;
+
+        private static Tile ResolveTile(string relativePath, Tile.ColliderType colliderType = Tile.ColliderType.None)
+        {
+            if (EditorTileAssetResolver != null)
+            {
+                var editorTile = EditorTileAssetResolver(relativePath, colliderType);
+                if (editorTile != null) return editorTile;
+            }
+            return SpriteRegistry.GetTile(relativePath, colliderType);
+        }
+
         public void GenerateSector(int seed)
+        {
+            ClearExistingSector();
+            _rng = new System.Random(seed);
+
+            var template = FindAuthoredTemplate();
+            if (UseAuthoredSceneMap && template != null)
+            {
+                if (Application.isPlaying)
+                    template.gameObject.SetActive(false);
+
+                var runtimeClone = Instantiate(template.gameObject, transform, false);
+                runtimeClone.name = "Sector7D_WorldRoot";
+                runtimeClone.SetActive(true);
+                _worldRoot = runtimeClone.transform;
+
+                var debrisGo = new GameObject("RuntimeDebris");
+                debrisGo.transform.SetParent(_worldRoot, false);
+                RuntimeRoot = debrisGo.transform;
+
+                AuthoredSectorScanner.BakeRuntimeWorld(
+                    _worldRoot,
+                    seed,
+                    out var bakedGrid,
+                    out var bakedSpawnPos,
+                    _buildings,
+                    _containers,
+                    _stations,
+                    _streetLights,
+                    _zombieSpawnPoints,
+                    _zombieArchetypeOverrides);
+
+                GridData = bakedGrid;
+                PlayerSpawnPosition = bakedSpawnPos;
+                return;
+            }
+
+            GenerateProceduralSector(seed);
+        }
+
+        public void GenerateProceduralSector(int seed)
         {
             ClearExistingSector();
             _rng = new System.Random(seed);
@@ -89,9 +161,10 @@ namespace LastBlock.World
             _containers.Clear();
             _stations.Clear();
             _zombieSpawnPoints.Clear();
+            _zombieArchetypeOverrides.Clear();
             _streetLights.Clear();
 
-            // Also remove any edit-mode preview root that was saved into the scene
+            // Remove runtime/preview Sector7D_WorldRoot while preserving Sector7D_AuthoredTemplate!
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
                 var child = transform.GetChild(i);
@@ -102,7 +175,7 @@ namespace LastBlock.World
                 }
             }
 
-            if (_worldRoot != null)
+            if (_worldRoot != null && _worldRoot.name != AuthoredTemplateName)
             {
                 if (Application.isPlaying) Destroy(_worldRoot.gameObject);
                 else DestroyImmediate(_worldRoot.gameObject);
@@ -187,26 +260,26 @@ namespace LastBlock.World
         {
             Tile[] grassTiles =
             {
-                SpriteRegistry.GetTile("Tiles/tile_grass"),
-                SpriteRegistry.GetTile("Tiles/tile_grass_2"),
-                SpriteRegistry.GetTile("Tiles/tile_grass_3"),
-                SpriteRegistry.GetTile("Tiles/tile_grass_flowers")
+                ResolveTile("Tiles/tile_grass"),
+                ResolveTile("Tiles/tile_grass_2"),
+                ResolveTile("Tiles/tile_grass_3"),
+                ResolveTile("Tiles/tile_grass_flowers")
             };
             Tile[] dirtTiles =
             {
-                SpriteRegistry.GetTile("Tiles/tile_dirt"),
-                SpriteRegistry.GetTile("Tiles/tile_dirt_2")
+                ResolveTile("Tiles/tile_dirt"),
+                ResolveTile("Tiles/tile_dirt_2")
             };
             Tile[] asphaltTiles =
             {
-                SpriteRegistry.GetTile("Tiles/tile_asphalt"),
-                SpriteRegistry.GetTile("Tiles/tile_asphalt_2"),
-                SpriteRegistry.GetTile("Tiles/tile_asphalt_cracked")
+                ResolveTile("Tiles/tile_asphalt"),
+                ResolveTile("Tiles/tile_asphalt_2"),
+                ResolveTile("Tiles/tile_asphalt_cracked")
             };
-            Tile roadLineTile = SpriteRegistry.GetTile("Tiles/tile_road_line");
-            Tile crosswalkTile = SpriteRegistry.GetTile("Tiles/tile_road_crosswalk");
-            Tile sidewalkTile = SpriteRegistry.GetTile("Tiles/tile_sidewalk");
-            Tile sidewalkCrackedTile = SpriteRegistry.GetTile("Tiles/tile_sidewalk_cracked");
+            Tile roadLineTile = ResolveTile("Tiles/tile_road_line");
+            Tile crosswalkTile = ResolveTile("Tiles/tile_road_crosswalk");
+            Tile sidewalkTile = ResolveTile("Tiles/tile_sidewalk");
+            Tile sidewalkCrackedTile = ResolveTile("Tiles/tile_sidewalk_cracked");
 
             for (int x = 0; x < w; x++)
             {
@@ -597,8 +670,8 @@ namespace LastBlock.World
             roofCtrl.BuildingNameUk = nameUk;
             b.RoofController = roofCtrl;
 
-            Tile wallTile = SpriteRegistry.GetTile(wallSpritePath, Tile.ColliderType.Grid);
-            Tile floorTile = SpriteRegistry.GetTile(floorSpritePath, Tile.ColliderType.None);
+            Tile wallTile = ResolveTile(wallSpritePath, Tile.ColliderType.Grid);
+            Tile floorTile = ResolveTile(floorSpritePath, Tile.ColliderType.None);
             Sprite roofSprite = SpriteRegistry.GetSprite(roofSpritePath);
 
             for (int x = rect.xMin; x < rect.xMax; x++)
@@ -659,7 +732,7 @@ namespace LastBlock.World
             if (cell == null) return;
             cell.IsWall = true;
             cell.BlocksVision = true;
-            _wallsMap.SetTile(new Vector3Int(x, y, 0), SpriteRegistry.GetTile(wallSpritePath, Tile.ColliderType.Grid));
+            _wallsMap.SetTile(new Vector3Int(x, y, 0), ResolveTile(wallSpritePath, Tile.ColliderType.Grid));
             CreateWallShadowBlock(_worldRoot, x, y);
         }
 
@@ -676,7 +749,7 @@ namespace LastBlock.World
             var cell = GridData.GetCell(x, y);
             if (cell == null) return;
             cell.Surface = SurfaceType.CreakyWood;
-            _floorMap.SetTile(new Vector3Int(x, y, 0), SpriteRegistry.GetTile("Tiles/tile_creaky_wood"));
+            _floorMap.SetTile(new Vector3Int(x, y, 0), ResolveTile("Tiles/tile_creaky_wood"));
         }
 
         private void PlaceDoor(int x, int y, bool locked)
@@ -723,7 +796,7 @@ namespace LastBlock.World
             }
             _wallsMap.SetTile(new Vector3Int(x, y, 0), null);
 
-            // Remove any wall shadow caster placed on this tile
+            // Remove any wall shadow caster OR exterior roof sprite placed on this portal tile
             var shadows = _worldRoot.GetComponentsInChildren<ShadowCaster2D>();
             Vector3 targetPos = new Vector3(x + 0.5f, y + 0.5f, 0f);
             for (int i = 0; i < shadows.Length; i++)
@@ -733,6 +806,24 @@ namespace LastBlock.World
                 {
                     if (Application.isPlaying) Destroy(shadows[i].gameObject);
                     else DestroyImmediate(shadows[i].gameObject);
+                }
+            }
+
+            bool isExteriorPortal = (GridData.GetCell(x + 1, y)?.BuildingId ?? -1) == -1 ||
+                                    (GridData.GetCell(x - 1, y)?.BuildingId ?? -1) == -1 ||
+                                    (GridData.GetCell(x, y + 1)?.BuildingId ?? -1) == -1 ||
+                                    (GridData.GetCell(x, y - 1)?.BuildingId ?? -1) == -1;
+            if (isExteriorPortal)
+            {
+                string roofName = $"Roof_{x}_{y}";
+                var allTr = _worldRoot.GetComponentsInChildren<Transform>();
+                for (int i = 0; i < allTr.Length; i++)
+                {
+                    if (allTr[i] != null && allTr[i].name == roofName)
+                    {
+                        if (Application.isPlaying) Destroy(allTr[i].gameObject);
+                        else DestroyImmediate(allTr[i].gameObject);
+                    }
                 }
             }
         }
@@ -749,6 +840,8 @@ namespace LastBlock.World
             sr.sprite = SpriteRegistry.GetSprite("Tiles/tile_broken_glass");
             sr.sortingLayerName = GameConstants.SortDecals;
             sr.sortingOrder = 5;
+            var marker = go.AddComponent<SurfaceHazardMarker>();
+            marker.HazardSurface = SurfaceType.BrokenGlass;
         }
 
         private GameObject SpawnFloorDecal(string spritePath, float worldX, float worldY, float angleDeg = 0f, int order = 1)
@@ -828,6 +921,113 @@ namespace LastBlock.World
             return st;
         }
 
+        /// <summary>
+        /// Detaches a turned-off PortableGenerator from the world so the player can carry it in both hands.
+        /// Clears cell collision and unlinks building backup power cleanly.
+        /// </summary>
+        public bool PickupGeneratorStation(WorldStation station, out string titleUk, out float remainingFuelHours)
+        {
+            titleUk = "Резервний дизель-генератор";
+            remainingFuelHours = 0f;
+            if (station == null || station.Kind != StationKind.PortableGenerator || station.IsActive)
+                return false;
+
+            titleUk = string.IsNullOrWhiteSpace(station.TitleUk) ? titleUk : station.TitleUk;
+            remainingFuelHours = Mathf.Max(0f, station.StoredResourceUnits);
+
+            for (int i = 0; i < _buildings.Count; i++)
+            {
+                if (_buildings[i].LocalGenerator == station)
+                    _buildings[i].LocalGenerator = null;
+            }
+
+            if (GridData != null)
+            {
+                var cell = GridData.GetCellAtWorld(station.transform.position);
+                if (cell != null) cell.IsLowProp = false;
+            }
+
+            _stations.Remove(station);
+            Destroy(station.gameObject);
+
+            var gm = GameManager.Instance;
+            if (gm != null)
+                gm.Lighting?.UpdateLighting(gm.HourOfDay, gm.CurrentWeather, gm.IsPowerGridOnline);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Places a carried PortableGenerator onto the nearest clear tile (front tile first, fallback to player's feet),
+        /// preserves remaining fuel, and auto-links it to the enclosing or adjacent building (within 5.5 tiles).
+        /// </summary>
+        public WorldStation PlaceCarriedGenerator(Vector2 playerPos, Vector2 aimDir, string titleUk, float remainingFuelHours, out string linkedBuildingNameUk)
+        {
+            linkedBuildingNameUk = string.Empty;
+            if (GridData == null) return null;
+
+            Vector2Int frontCell = GridData.WorldToCell(playerPos + aimDir * 1.05f);
+            Vector2Int feetCell = GridData.WorldToCell(playerPos);
+            Vector2Int chosen = feetCell;
+            bool foundSpot = false;
+
+            Vector2Int[] candidates =
+            {
+                frontCell,
+                feetCell,
+                frontCell + Vector2Int.up,
+                frontCell + Vector2Int.down,
+                frontCell + Vector2Int.left,
+                frontCell + Vector2Int.right
+            };
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                var c = candidates[i];
+                var cell = GridData.GetCell(c.x, c.y);
+                if (cell != null && !cell.IsWall && !cell.IsLowProp && cell.Portal == null)
+                {
+                    chosen = c;
+                    foundSpot = true;
+                    break;
+                }
+            }
+
+            if (!foundSpot) return null;
+
+            Vector2 worldCenter = GridData.CellToWorldCenter(chosen.x, chosen.y);
+            int linkedId = GridData.GetBuildingIdAtWorld(worldCenter);
+            if (linkedId < 0)
+                linkedId = AuthoredSectorScanner.FindNearestBuildingWithinDistance(_buildings, worldCenter, 5.5f);
+
+            var st = SpawnStation(
+                StationKind.PortableGenerator,
+                string.IsNullOrWhiteSpace(titleUk) ? "Резервний дизель-генератор" : titleUk,
+                "World/prop_generator",
+                chosen.x,
+                chosen.y,
+                false,
+                linkedId);
+
+            st.StoredResourceUnits = Mathf.Max(0f, remainingFuelHours);
+            ParentToRuntimeRoot(st.gameObject);
+
+            if (linkedId >= 0)
+            {
+                for (int i = 0; i < _buildings.Count; i++)
+                {
+                    if (_buildings[i].Id == linkedId)
+                    {
+                        _buildings[i].LocalGenerator = st;
+                        linkedBuildingNameUk = _buildings[i].NameUk;
+                        break;
+                    }
+                }
+            }
+
+            return st;
+        }
+
         private void ScatterStreetPropsCarsAndTrees(int w, int h)
         {
             // Abandoned lootable vehicles on streets
@@ -863,6 +1063,7 @@ namespace LastBlock.World
             {
                 if (x >= 40 && x <= 48) continue;
                 var lamp = SpawnProp("World/prop_streetlamp", x, 47, true, new Vector2(0.5f, 0.2f));
+                lamp.AddComponent<StreetLampMarker>();
 
                 // Sodium streetlight (city grid powered until Day 4 collapse, only at night)
                 var lGo = new GameObject("StreetLight2D");
@@ -893,7 +1094,9 @@ namespace LastBlock.World
                 if (pc != null && !pc.IsWall && !pc.IsLowProp)
                 {
                     pc.Surface = SurfaceType.Puddle;
-                    SpawnFloorDecal("Tiles/tile_puddle", px + 0.5f, py + 0.5f, 0f, 2);
+                    var puddleGo = SpawnFloorDecal("Tiles/tile_puddle", px + 0.5f, py + 0.5f, 0f, 2);
+                    var hm = puddleGo.AddComponent<SurfaceHazardMarker>();
+                    hm.HazardSurface = SurfaceType.Puddle;
                 }
             }
 
@@ -968,7 +1171,7 @@ namespace LastBlock.World
 
         private void BuildPerimeterBoundary(int w, int h)
         {
-            Tile wallTile = SpriteRegistry.GetTile("Tiles/wall_concrete", Tile.ColliderType.Grid);
+            Tile wallTile = ResolveTile("Tiles/wall_concrete", Tile.ColliderType.Grid);
             for (int x = 0; x < w; x++)
             {
                 SetBoundaryCell(x, 0, wallTile);
@@ -990,6 +1193,252 @@ namespace LastBlock.World
                 c.BlocksVision = true;
             }
             _wallsMap.SetTile(new Vector3Int(x, y, 0), tile);
+        }
+
+        // --- LEVEL DESIGNER AUTHORING TEMPLATE CONVERTER & GIZMOS ---
+
+        public void ClearAuthoredTemplate()
+        {
+            for (int i = transform.childCount - 1; i >= 0; i--)
+            {
+                var child = transform.GetChild(i);
+                if (child.name == AuthoredTemplateName)
+                {
+                    if (Application.isPlaying) Destroy(child.gameObject);
+                    else DestroyImmediate(child.gameObject);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Generates the baseline Sector-7D once and converts it into a clean, organized, editable
+        /// Tilemap + Prefab hierarchy ('Sector7D_AuthoredTemplate') for painting in Unity Tile Palette.
+        /// </summary>
+        public Transform UnpackProceduralToAuthoredTemplate(int seed)
+        {
+            ClearAuthoredTemplate();
+            GenerateProceduralSector(seed);
+
+            Transform templateRoot = _worldRoot;
+            templateRoot.name = AuthoredTemplateName;
+            _worldRoot = null;
+            RuntimeRoot = null;
+
+            // Remove runtime-only clutter (roof sprites, wall shadow casters, temporary debris, ceiling lights)
+            var toDelete = new List<GameObject>();
+            var allTransforms = templateRoot.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                var tr = allTransforms[i];
+                if (tr == null || tr == templateRoot) continue;
+                string n = tr.gameObject.name;
+                if (n == "RuntimeDebris" ||
+                    n.StartsWith("Roof_") ||
+                    n.StartsWith("WallShadow_") ||
+                    n == "InteriorCeilingLight2D")
+                {
+                    toDelete.Add(tr.gameObject);
+                }
+            }
+            for (int i = 0; i < toDelete.Count; i++)
+            {
+                if (toDelete[i] != null)
+                    DestroyImmediate(toDelete[i]);
+            }
+
+            // Create organized folders for Level Designer convenience
+            Transform buildingsFolder = CreateFolder(templateRoot, "1_Buildings_Zones");
+            Transform portalsFolder = CreateFolder(templateRoot, "2_Doors_And_Windows");
+            Transform containersFolder = CreateFolder(templateRoot, "3_Loot_Containers");
+            Transform stationsFolder = CreateFolder(templateRoot, "4_Stations_And_Lighting");
+            Transform propsFolder = CreateFolder(templateRoot, "5_Props_And_Hazards");
+            Transform spawnsFolder = CreateFolder(templateRoot, "6_Spawns");
+
+            // Convert Building shells into clean BuildingZone markers
+            for (int i = 0; i < _buildings.Count; i++)
+            {
+                var b = _buildings[i];
+                if (b.RoofController == null) continue;
+                var bGo = b.RoofController.gameObject;
+                DestroyImmediate(b.RoofController);
+
+                bGo.transform.SetParent(buildingsFolder, true);
+                bGo.transform.position = new Vector3(b.Bounds.xMin, b.Bounds.yMin, 0f);
+
+                var zone = bGo.AddComponent<BuildingZone>();
+                zone.BuildingId = b.Id;
+                zone.BuildingNameUk = b.NameUk;
+                zone.LocationCategory = b.LocationCategory;
+                zone.SizeTiles = new Vector2Int(b.Bounds.width, b.Bounds.height);
+                zone.RoofStyle = b.LocationCategory switch
+                {
+                    "Pharmacy" => RoofStyleType.Concrete,
+                    "Store" => RoofStyleType.Concrete,
+                    "Checkpoint" => RoofStyleType.Concrete,
+                    "Warehouse" => RoofStyleType.Metal,
+                    _ => RoofStyleType.Shingles
+                };
+            }
+
+            // Attach AuthoredLootConfig to containers so items are easily editable in Inspector
+            for (int i = 0; i < _containers.Count; i++)
+            {
+                var cont = _containers[i];
+                if (cont == null) continue;
+                var cfg = cont.gameObject.GetOrAddComponent<AuthoredLootConfig>();
+                cfg.Preset = LootPresetType.CustomOnly;
+                cfg.GuaranteedItems.Clear();
+                for (int j = 0; j < cont.Items.Count; j++)
+                {
+                    var item = cont.Items[j];
+                    if (item == null || string.IsNullOrEmpty(item.ItemId)) continue;
+                    if (item.ItemId == "lore_note")
+                    {
+                        cfg.SpawnLoreNote = true;
+                        cfg.SpecificLoreNoteId = string.Empty;
+                    }
+                    else
+                    {
+                        cfg.GuaranteedItems.Add(new SimpleLootEntry(item.ItemId, item.Quantity));
+                    }
+                }
+            }
+
+            // Sort remaining direct children of templateRoot into clean folders
+            var directChildren = new List<Transform>();
+            for (int i = 0; i < templateRoot.childCount; i++)
+                directChildren.Add(templateRoot.GetChild(i));
+
+            for (int i = 0; i < directChildren.Count; i++)
+            {
+                var ch = directChildren[i];
+                if (ch == null) continue;
+                if (ch.name == "TilemapGrid_32x32" ||
+                    ch == buildingsFolder || ch == portalsFolder || ch == containersFolder ||
+                    ch == stationsFolder || ch == propsFolder || ch == spawnsFolder)
+                {
+                    continue;
+                }
+
+                if (ch.GetComponent<DoorAndWindowInteractable>() != null)
+                    ch.SetParent(portalsFolder, true);
+                else if (ch.GetComponent<WorldContainer>() != null)
+                    ch.SetParent(containersFolder, true);
+                else if (ch.GetComponent<WorldStation>() != null || ch.GetComponent<StreetLampMarker>() != null)
+                    ch.SetParent(stationsFolder, true);
+                else
+                    ch.SetParent(propsFolder, true);
+            }
+
+            // Create explicit PlayerSpawn & ZombieSpawn markers
+            var pSpawnGo = new GameObject("PlayerSpawn");
+            pSpawnGo.transform.SetParent(spawnsFolder, false);
+            pSpawnGo.transform.position = new Vector3(PlayerSpawnPosition.x, PlayerSpawnPosition.y, 0f);
+            pSpawnGo.AddComponent<PlayerSpawnMarker>();
+
+            for (int i = 0; i < _zombieSpawnPoints.Count; i++)
+            {
+                var zGo = new GameObject($"ZombieSpawn_{i:00}");
+                zGo.transform.SetParent(spawnsFolder, false);
+                zGo.transform.position = new Vector3(_zombieSpawnPoints[i].x, _zombieSpawnPoints[i].y, 0f);
+                zGo.AddComponent<ZombieSpawnMarker>();
+            }
+
+            _buildings.Clear();
+            _containers.Clear();
+            _stations.Clear();
+            _zombieSpawnPoints.Clear();
+            _streetLights.Clear();
+
+            UseAuthoredSceneMap = true;
+            templateRoot.gameObject.SetActive(true);
+            return templateRoot;
+        }
+
+        private static Transform CreateFolder(Transform parent, string name)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            return go.transform;
+        }
+
+        private void OnDrawGizmos()
+        {
+            if (!ShowLevelDesignGizmos) return;
+
+            int w = GridData != null ? GridData.Width : GameConstants.DefaultCityWidth;
+            int h = GridData != null ? GridData.Height : GameConstants.DefaultCityHeight;
+
+            // 1. Draw 10-tile major coordinate grid & sector boundary
+            Gizmos.color = new Color(0.85f, 0.88f, 0.82f, 0.14f);
+            for (int x = 10; x < w; x += 10)
+                Gizmos.DrawLine(new Vector3(x, 0f, 0f), new Vector3(x, h, 0f));
+            for (int y = 10; y < h; y += 10)
+                Gizmos.DrawLine(new Vector3(0f, y, 0f), new Vector3(w, y, 0f));
+
+            Gizmos.color = new Color(0.95f, 0.65f, 0.25f, 0.55f);
+            Gizmos.DrawWireCube(new Vector3(w * 0.5f, h * 0.5f, 0f), new Vector3(w, h, 0.1f));
+
+#if UNITY_EDITOR
+            var coordStyle = new GUIStyle(UnityEditor.EditorStyles.miniLabel)
+            {
+                normal = { textColor = new Color(0.82f, 0.85f, 0.78f, 0.65f) }
+            };
+            for (int x = 0; x <= w; x += 10)
+                UnityEditor.Handles.Label(new Vector3(x + 0.2f, -0.6f, 0f), $"X:{x}", coordStyle);
+            for (int y = 10; y <= h; y += 10)
+                UnityEditor.Handles.Label(new Vector3(-2.6f, y + 0.2f, 0f), $"Y:{y}", coordStyle);
+#endif
+
+            // 2. Draw yellow power-feed lines from Generators to linked BuildingZones
+            var zones = GetComponentsInChildren<BuildingZone>(false);
+            var stations = GetComponentsInChildren<WorldStation>(false);
+            if (zones.Length == 0 || stations.Length == 0) return;
+
+            Gizmos.color = new Color(1.0f, 0.85f, 0.20f, 0.90f);
+            for (int i = 0; i < stations.Length; i++)
+            {
+                var st = stations[i];
+                if (st.Kind != StationKind.PortableGenerator) continue;
+
+                BuildingZone linkedZone = null;
+                if (st.LinkedBuildingId >= 0)
+                {
+                    for (int j = 0; j < zones.Length; j++)
+                    {
+                        if (zones[j].BuildingId == st.LinkedBuildingId)
+                        {
+                            linkedZone = zones[j];
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    float bestDist = 5.5f;
+                    Vector2 gPos = st.transform.position;
+                    for (int j = 0; j < zones.Length; j++)
+                    {
+                        var b = zones[j].GetCombinedBounds();
+                        float dx = Mathf.Max(b.xMin - gPos.x, 0f, gPos.x - b.xMax);
+                        float dy = Mathf.Max(b.yMin - gPos.y, 0f, gPos.y - b.yMax);
+                        float d = Mathf.Sqrt(dx * dx + dy * dy);
+                        if (d <= bestDist)
+                        {
+                            bestDist = d;
+                            linkedZone = zones[j];
+                        }
+                    }
+                }
+
+                if (linkedZone != null)
+                {
+                    var b = linkedZone.GetCombinedBounds();
+                    Vector3 targetCenter = new Vector3(b.center.x, b.center.y, 0f);
+                    Gizmos.DrawLine(st.transform.position, targetCenter);
+                    Gizmos.DrawSphere(st.transform.position, 0.22f);
+                }
+            }
         }
     }
 }

@@ -20,10 +20,22 @@ namespace LastBlock.Player
         public static void EvaluateMoodles(
             AnatomicalHealthSystem health,
             InventorySystem inventory,
-            List<MoodleEntry> output)
+            List<MoodleEntry> output,
+            bool isCarryingGenerator = false)
         {
             output.Clear();
             if (health == null) return;
+
+            if (isCarryingGenerator)
+            {
+                output.Add(new MoodleEntry
+                {
+                    Code = "CARRY",
+                    TitleUk = "ГЕНЕРАТОР У РУКАХ",
+                    DetailUk = "Руки зайняті, біг і зброя недоступні! [ПКМ / B] — поставити на землю.",
+                    Severity = MoodleSeverity.Yellow
+                });
+            }
 
             // 1. Bleeding
             float bleed = health.TotalBleedRateMlPerSec;

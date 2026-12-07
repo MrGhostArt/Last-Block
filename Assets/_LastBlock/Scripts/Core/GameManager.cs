@@ -121,7 +121,7 @@ namespace LastBlock.Core
 
             // 3. Global Light2D & Day/Night Controller
             Light2D globalLight = null;
-            var allLights = FindObjectsByType<Light2D>();
+            var allLights = FindObjectsByType<Light2D>(FindObjectsSortMode.None);
             for (int i = 0; i < allLights.Length; i++)
             {
                 if (allLights[i].lightType == Light2D.LightType.Global)
@@ -400,7 +400,7 @@ namespace LastBlock.Core
 
         private Light2D FindGlobalLight()
         {
-            var lights = FindObjectsByType<Light2D>();
+            var lights = FindObjectsByType<Light2D>(FindObjectsSortMode.None);
             for (int i = 0; i < lights.Length; i++)
                 if (lights[i].lightType == Light2D.LightType.Global) return lights[i];
             return null;

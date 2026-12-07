@@ -264,7 +264,16 @@ namespace LastBlock.Editor
 
             var cityGo = new GameObject("CityGenerator");
             cityGo.transform.SetParent(gmGo.transform, false);
-            cityGo.AddComponent<CityGenerator>();
+            var cityGen = cityGo.AddComponent<CityGenerator>();
+
+            var savedMapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_LastBlock/Prefabs/Sector7D_AuthoredMap.prefab");
+            if (savedMapPrefab != null)
+            {
+                var mapInst = (GameObject)PrefabUtility.InstantiatePrefab(savedMapPrefab, cityGo.transform);
+                mapInst.name = CityGenerator.AuthoredTemplateName;
+                PrefabUtility.UnpackPrefabInstance(mapInst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                cityGen.UseAuthoredSceneMap = true;
+            }
 
             var directorGo = new GameObject("AdaptiveAIDirector");
             directorGo.transform.SetParent(gmGo.transform, false);

@@ -169,7 +169,7 @@ namespace LastBlock.UI
                 }
             }
 
-            MoodleSystem.EvaluateMoodles(player.Health, player.Inventory, _moodles);
+            MoodleSystem.EvaluateMoodles(player.Health, player.Inventory, _moodles, player.IsCarryingGenerator);
 
             _minimapRefreshTimer -= udt;
             if (_minimapRefreshTimer <= 0f && gm.City?.GridData != null)
@@ -485,10 +485,10 @@ namespace LastBlock.UI
             // D. Interaction Prompt above Hotbar
             if (!string.IsNullOrEmpty(player.ActiveInteractionPromptUk))
             {
-                Rect promptRect = new Rect((refW - 560f) * 0.5f, refH - 146f, 560f, 34f);
+                Rect promptRect = new Rect((refW - 660f) * 0.5f, refH - 146f, 660f, 34f);
                 GUI.Box(promptRect, GUIContent.none, _panelStyle);
                 DrawSolidRect(new Rect(promptRect.x, promptRect.y, 4f, promptRect.height), GameConstants.MoodleYellow);
-                GUI.Label(new Rect(promptRect.x + 12, promptRect.y + 7, 536, 22), player.ActiveInteractionPromptUk, _headerLabelStyle);
+                GUI.Label(new Rect(promptRect.x + 12, promptRect.y + 7, 636, 22), player.ActiveInteractionPromptUk, _headerLabelStyle);
             }
 
             // Reloading bar

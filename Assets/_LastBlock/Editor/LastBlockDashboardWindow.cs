@@ -8,6 +8,7 @@ namespace LastBlock.Editor
 {
     /// <summary>
     /// Custom Unity Editor Control Dashboard for the LAST BLOCK prototype (Group КН-24-3).
+    /// Includes 1-click Level Designer Tile Palette + Prefab workspace controls.
     /// </summary>
     public class LastBlockDashboardWindow : EditorWindow
     {
@@ -18,7 +19,7 @@ namespace LastBlock.Editor
         public static void ShowWindow()
         {
             var win = GetWindow<LastBlockDashboardWindow>("LAST BLOCK GDD");
-            win.minSize = new Vector2(460f, 520f);
+            win.minSize = new Vector2(480f, 620f);
             win.Show();
         }
 
@@ -31,74 +32,126 @@ namespace LastBlock.Editor
             EditorGUILayout.LabelField("КН-24-3: Ткачук Олексій • Тончук Артемій • Білоіваненко Костянтин", EditorStyles.miniLabel);
             EditorGUILayout.Space(6f);
 
-            EditorGUILayout.HelpBox(
-                "Усі ключові системи з ГДД (ЛР №1–3) інтегровано:\n" +
-                "• Ортогональна тайлова сітка 32x32 px, Y-Sorting, прозорі дахи (Roof Cutaways) та вузькі проходи\n" +
-                "• Поле зору Raycast FoV 90° + Туман війни + Динамічні 2D Shadow Casters та ліхтар [F]\n" +
-                "• Анатомічна медицина (6 зон тіла): кровотеча, зашивання глибоких ран, дезінфекція, сепсис від брудних ганчірок, шинування переломів [H]\n" +
-                "• Акустика (радіуси шуму, розбите скло +30 тайлів, шумова приманка [G]) + Адаптивний ШІ-режисер\n" +
-                "• Сітковий інвентар з вагою, крафт, кип'ятіння води, барикадування вікон/дверей [B], пастки [Tab]\n" +
-                "• Деградація світу (вода до 3-го дня, світло до 4-го, псування їжі), Пермасмерть і Телеметрія [J]",
-                MessageType.Info);
-
-            GUILayout.Space(10f);
-
             GUI.backgroundColor = new Color(0.38f, 0.62f, 0.34f, 1f);
-            if (GUILayout.Button("▶ ВІДКРИТИ СЦЕНУ ТА ЗАПУСТИТИ ГРУ (PLAY)", GUILayout.Height(40f)))
+            if (GUILayout.Button("▶ ВІДКРИТИ СЦЕНУ ТА ЗАПУСТИТИ ГРУ (PLAY)", GUILayout.Height(38f)))
             {
-                const string scenePath = "Assets/Scenes/LastBlockPrototype.unity";
-                if (!File.Exists(scenePath))
-                    LastBlockProjectBuilder.BuildPrototypeSceneAndAssets();
-
-                if (!EditorApplication.isPlaying)
+                EditorApplication.delayCall += () =>
                 {
-                    EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
-                    EditorApplication.isPlaying = true;
-                }
+                    const string scenePath = "Assets/Scenes/LastBlockPrototype.unity";
+                    if (!File.Exists(scenePath))
+                        LastBlockProjectBuilder.BuildPrototypeSceneAndAssets();
+
+                    if (!EditorApplication.isPlaying)
+                    {
+                        EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                        EditorApplication.isPlaying = true;
+                    }
+                };
             }
             GUI.backgroundColor = Color.white;
 
+            // --- LEVEL DESIGNER WORKSPACE SECTION ---
+            GUILayout.Space(12f);
+            EditorGUILayout.LabelField("🗺️ Майстерня Левел-Дизайнера (Tile Palette + Префаби)", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "ВАЖЛИВО: малюйте пензлем та перетягуйте префаби у вкладку «# Scene» (зліва від вкладки Game)!\n" +
+                "1. Натисніть «Підготувати редактор карти» — створиться палітра, префаби і розгорнеться карта.\n" +
+                "2. Обирайте шар нижче й малюйте у вкладці «# Scene», беручи тайли з вікна Tile Palette.\n" +
+                "3. Префаби дверей, вікон, меблів і луту перетягуйте з папки LevelDesign прямо у вкладку «# Scene»!",
+                MessageType.None);
+
+            GUI.backgroundColor = new Color(0.28f, 0.56f, 0.78f, 1f);
+            if (GUILayout.Button("🚀 Підготувати редактор карти (Палітра + Префаби + Сцена)", GUILayout.Height(34f)))
+            {
+                EditorApplication.delayCall += LastBlockLevelDesignKit.SetupFullLevelDesignWorkspace;
+            }
+            GUI.backgroundColor = Color.white;
+
+            GUILayout.Space(4f);
+            EditorGUILayout.LabelField("Швидкий вибір активного шару (автоматично відкриває вкладку # Scene):", EditorStyles.miniLabel);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("1. Земля / Дороги", GUILayout.Height(26f)))
+                EditorApplication.delayCall += () => LastBlockLevelDesignKit.OpenTilePaletteAndSelectLayer("GroundTilemap");
+            if (GUILayout.Button("2. Підлога кімнат", GUILayout.Height(26f)))
+                EditorApplication.delayCall += () => LastBlockLevelDesignKit.OpenTilePaletteAndSelectLayer("FloorTilemap");
+            if (GUILayout.Button("3. Стіни будівель", GUILayout.Height(26f)))
+                EditorApplication.delayCall += () => LastBlockLevelDesignKit.OpenTilePaletteAndSelectLayer("WallsTilemap");
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.BeginHorizontal();
+            GUI.backgroundColor = new Color(0.76f, 0.62f, 0.24f, 1f);
+            if (GUILayout.Button("📐 Вирівняти по сітці, перевірити шари та ЗБЕРЕГТИ", GUILayout.Height(30f)))
+            {
+                LastBlockLevelDesignKit.SnapAllAuthoredObjectsAndRepairLayers();
+            }
+            GUI.backgroundColor = Color.white;
+
+            if (GUILayout.Button("📂 Префаби ЛД", GUILayout.Width(115f), GUILayout.Height(30f)))
+            {
+                LastBlockLevelDesignKit.GenerateLevelDesignPrefabs();
+                var folder = AssetDatabase.LoadAssetAtPath<Object>(LastBlockLevelDesignKit.LevelPrefabsDir);
+                if (folder != null)
+                {
+                    Selection.activeObject = folder;
+                    EditorGUIUtility.PingObject(folder);
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+
+            var city = FindAnyObjectByType<CityGenerator>();
+            if (city != null)
+            {
+                EditorGUI.BeginChangeCheck();
+                bool useAuthored = EditorGUILayout.ToggleLeft(
+                    "Використовувати авторську карту зі сцени (Sector7D_AuthoredTemplate)",
+                    city.UseAuthoredSceneMap);
+                bool showGizmos = EditorGUILayout.ToggleLeft(
+                    "Показувати сітку 10x10, назви будівель та лінії генераторів у Scene View",
+                    city.ShowLevelDesignGizmos);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(city, "Toggle Level Design Settings");
+                    city.UseAuthoredSceneMap = useAuthored;
+                    city.ShowLevelDesignGizmos = showGizmos;
+                    EditorUtility.SetDirty(city);
+                    SceneView.RepaintAll();
+                }
+            }
+
+            // --- BUILD & PROCEDURAL PREVIEW SECTION ---
             GUILayout.Space(12f);
             EditorGUILayout.LabelField("Інструменти побудови проєкту", EditorStyles.boldLabel);
 
-            if (GUILayout.Button("1. Перезібрати сцену LastBlockPrototype, Префаби та Тайли", GUILayout.Height(30f)))
+            if (GUILayout.Button("1. Перезібрати сцену LastBlockPrototype, Префаби та Тайли", GUILayout.Height(28f)))
             {
                 LastBlockProjectBuilder.BuildPrototypeSceneAndAssets();
                 EditorSceneManager.OpenScene("Assets/Scenes/LastBlockPrototype.unity", OpenSceneMode.Single);
             }
 
-            if (GUILayout.Button("2. Зібрати виконуваний файл Windows (Builds/Windows/LastBlock.exe)", GUILayout.Height(30f)))
+            if (GUILayout.Button("2. Зібрати виконуваний файл Windows (Builds/Windows/LastBlock.exe)", GUILayout.Height(28f)))
             {
                 LastBlockProjectBuilder.BuildWindowsStandalone();
             }
 
-            GUILayout.Space(12f);
-            EditorGUILayout.LabelField("Попередній перегляд карти Сектора-7Д в Edit Mode (Scene View)", EditorStyles.boldLabel);
+            GUILayout.Space(10f);
+            EditorGUILayout.LabelField("Тест процедурного режиму (якщо авторську карту вимкнено)", EditorStyles.boldLabel);
             _previewSeed = EditorGUILayout.IntField("Seed генерації:", _previewSeed);
 
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("Згенерувати прев'ю міста у сцені", GUILayout.Height(28f)))
+            if (GUILayout.Button("Згенерувати процедурне прев'ю", GUILayout.Height(26f)))
             {
-                if (!EditorApplication.isPlaying)
+                if (!EditorApplication.isPlaying && city != null)
                 {
-                    var city = FindAnyObjectByType<CityGenerator>();
-                    if (city != null)
-                    {
-                        city.GenerateSector(_previewSeed);
-                        SceneView.RepaintAll();
-                    }
+                    city.GenerateProceduralSector(_previewSeed);
+                    SceneView.RepaintAll();
                 }
             }
-            if (GUILayout.Button("Очистити прев'ю", GUILayout.Height(28f)))
+            if (GUILayout.Button("Очистити процедурне прев'ю", GUILayout.Height(26f)))
             {
-                if (!EditorApplication.isPlaying)
+                if (!EditorApplication.isPlaying && city != null)
                 {
-                    var city = FindAnyObjectByType<CityGenerator>();
-                    if (city != null)
-                    {
-                        city.ClearExistingSector();
-                        SceneView.RepaintAll();
-                    }
+                    city.ClearExistingSector();
+                    SceneView.RepaintAll();
                 }
             }
             EditorGUILayout.EndHorizontal();

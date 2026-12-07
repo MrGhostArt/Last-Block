@@ -35,6 +35,11 @@ namespace LastBlock.Player
         public bool IsFlashlightOn { get; private set; }
         public float FlashlightBattery { get; private set; } = 85f;
 
+        // Two-handed heavy carry (Variant B: Portable Generator)
+        public bool IsCarryingGenerator { get; private set; }
+        public float CarriedGeneratorFuelHours { get; private set; }
+        public string CarriedGeneratorTitleUk { get; private set; } = "Резервний дизель-генератор";
+
         public string ActiveInteractionPromptUk { get; private set; } = string.Empty;
         public Transform HighlightedInteractableTransform { get; private set; }
         public string CurrentBuildingNameUk { get; private set; } = string.Empty;
@@ -43,6 +48,7 @@ namespace LastBlock.Player
 
         private SpriteRenderer _sr;
         private SpriteRenderer _shadowSr;
+        private SpriteRenderer _carriedGeneratorSr;
         private Rigidbody2D _rb;
         private Light2D _flashlight;
         private FieldOfView2D _fov;
@@ -52,6 +58,7 @@ namespace LastBlock.Player
         private Vector2 _lastRecordedPos;
         private float _footstepTimer;
         private float _decoyCooldown;
+        private float _handsFullToastCooldown;
         private bool _crouchToggled;
         private float _stridePhase;
         private float _bodyImpulseOffset;
@@ -88,9 +95,28 @@ namespace LastBlock.Player
             Combat.Initialize(this);
 
             SetupFlashlight();
+            SetupCarriedGeneratorVisual();
             UpdateEquippedSprite();
 
             _lastRecordedPos = transform.position;
+        }
+
+        private void SetupCarriedGeneratorVisual()
+        {
+            var existing = transform.Find("CarriedGeneratorVisual");
+            if (existing != null) Destroy(existing.gameObject);
+
+            var cgGo = new GameObject("CarriedGeneratorVisual");
+            cgGo.transform.SetParent(transform, false);
+            cgGo.transform.localPosition = new Vector3(0.38f, 0f, 0f);
+            cgGo.transform.localScale = new Vector3(0.68f, 0.68f, 1f);
+
+            _carriedGeneratorSr = cgGo.AddComponent<SpriteRenderer>();
+            _carriedGeneratorSr.sprite = SpriteRegistry.GetSprite("World/prop_generator");
+            _carriedGeneratorSr.sortingLayerName = GameConstants.SortEntities;
+            var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+            if (litShader != null) _carriedGeneratorSr.sharedMaterial = new Material(litShader);
+            _carriedGeneratorSr.enabled = false;
         }
 
         private void SetupFlashlight()
@@ -127,6 +153,9 @@ namespace LastBlock.Player
             FlashlightBattery = 90f;
             IsFlashlightOn = false;
             if (_flashlight != null) _flashlight.enabled = false;
+            IsCarryingGenerator = false;
+            CarriedGeneratorFuelHours = 0f;
+            if (_carriedGeneratorSr != null) _carriedGeneratorSr.enabled = false;
             OpenWorldContainer = null;
             _discoveredBuildings.Clear();
             _discoveredBuildings.Add(0); // Starter Cabin already known
@@ -165,6 +194,7 @@ namespace LastBlock.Player
 
             float dt = Time.deltaTime;
             if (_decoyCooldown > 0f) _decoyCooldown -= dt;
+            if (_handsFullToastCooldown > 0f) _handsFullToastCooldown -= dt;
             var gm = GameManager.Instance;
             WeatherType weather = gm != null ? gm.CurrentWeather : WeatherType.Overcast;
             Health.SimulateTick(dt, IsMoving, CurrentStance, IsIndoors, IsNearHeatSource, weather);
@@ -187,7 +217,8 @@ namespace LastBlock.Player
 
             float bioMult = Health.MovementSpeedMultiplier;
             float weightMult = Inventory != null ? Inventory.WeightSpeedMultiplier : 1.0f;
-            float finalSpeed = BaseWalkSpeed * stanceMult * bioMult * weightMult;
+            float carryMult = IsCarryingGenerator ? 0.62f : 1.0f;
+            float finalSpeed = BaseWalkSpeed * stanceMult * bioMult * weightMult * carryMult;
 
             _rb.linearVelocity = _moveInput * finalSpeed;
             IsMoving = _moveInput.sqrMagnitude > 0.01f;
@@ -236,7 +267,7 @@ namespace LastBlock.Player
             if (GameInput.GetActionDown(GameActionKey.Crouch))
                 _crouchToggled = !_crouchToggled;
 
-            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint)
+            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint && !IsCarryingGenerator)
             {
                 _crouchToggled = false;
                 CurrentStance = MoveStance.Sprint;
@@ -259,52 +290,103 @@ namespace LastBlock.Player
             // Quick Bandage [Q]
             if (GameInput.GetActionDown(GameActionKey.QuickBandage))
             {
-                PerformQuickBandage();
+                if (IsCarryingGenerator)
+                {
+                    NotifyHandsBusyWithGenerator();
+                }
+                else
+                {
+                    PerformQuickBandage();
+                }
             }
 
             // Reload [R]
             if (GameInput.GetActionDown(GameActionKey.Reload))
             {
-                Combat?.TryStartReload();
+                if (IsCarryingGenerator)
+                    NotifyHandsBusyWithGenerator();
+                else
+                    Combat?.TryStartReload();
             }
 
             // Quick Shove [V] & Acoustic Decoy Throw [G]
             if (GameInput.GetActionDown(GameActionKey.QuickShove) && !IsUiBlockingGameplay)
             {
-                Combat?.TryQuickShove();
+                if (IsCarryingGenerator)
+                    NotifyHandsBusyWithGenerator();
+                else
+                    Combat?.TryQuickShove();
             }
             if (GameInput.GetActionDown(GameActionKey.ThrowDecoy) && !IsUiBlockingGameplay && _decoyCooldown <= 0f)
             {
-                _decoyCooldown = 2.5f;
-                Vector2 targetWorld = GameInput.GetMouseWorldPosition(Camera.main);
-                AcousticDecoyProjectile.Throw(transform.position, targetWorld, WorldGrid);
-                AudioManager.Instance?.PlayAtPosition("melee_swing", transform.position, 0.45f, 10f);
-            }
-
-            // Interact [E] & Barricade [B]
-            if (GameInput.GetActionDown(GameActionKey.Interact))
-            {
-                ExecuteWorldInteract(false);
-            }
-            if (GameInput.GetActionDown(GameActionKey.Barricade))
-            {
-                ExecuteWorldInteract(true);
-            }
-
-            // Primary Combat [LMB] when not clicking UI
-            bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (!IsUiBlockingGameplay && !pointerOverUi)
-            {
-                var eq = Inventory?.GetActiveEquippedItem();
-                bool isAutoRifle = eq?.Definition != null && eq.IdMatches("rifle");
-                if (isAutoRifle ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0))
+                if (IsCarryingGenerator)
                 {
-                    Combat?.TryPrimaryAttack();
+                    TryDropCarriedGenerator();
+                }
+                else
+                {
+                    _decoyCooldown = 2.5f;
+                    Vector2 targetWorld = GameInput.GetMouseWorldPosition(Camera.main);
+                    AcousticDecoyProjectile.Throw(transform.position, targetWorld, WorldGrid);
+                    AudioManager.Instance?.PlayAtPosition("melee_swing", transform.position, 0.45f, 10f);
                 }
             }
 
-            // Close open container if walking away
-            if (OpenWorldContainer != null && Vector2.Distance(transform.position, OpenWorldContainer.transform.position) > 2.4f)
+            // Right Mouse Button [ПКМ]: instantly pick up nearby generator OR drop carried generator!
+            bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            if (!IsUiBlockingGameplay && !pointerOverUi && Input.GetMouseButtonDown(1))
+            {
+                if (IsCarryingGenerator)
+                {
+                    TryDropCarriedGenerator();
+                    return;
+                }
+
+                var nearGen = FindNearestGeneratorStation(1.95f);
+                if (nearGen != null)
+                {
+                    TryPickupGenerator(nearGen);
+                    return;
+                }
+            }
+
+            // Interact [E] & Barricade / Pickup Generator [B]
+            if (GameInput.GetActionDown(GameActionKey.Interact))
+            {
+                bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                ExecuteWorldInteract(shiftHeld);
+            }
+            if (GameInput.GetActionDown(GameActionKey.Barricade))
+            {
+                if (IsCarryingGenerator)
+                    TryDropCarriedGenerator();
+                else
+                    ExecuteWorldInteract(true);
+            }
+
+            // Primary Combat [LMB] when not clicking UI
+            if (!IsUiBlockingGameplay && !pointerOverUi)
+            {
+                if (IsCarryingGenerator)
+                {
+                    if (Input.GetMouseButtonDown(0))
+                        NotifyHandsBusyWithGenerator();
+                }
+                else
+                {
+                    var eq = Inventory?.GetActiveEquippedItem();
+                    bool isAutoRifle = eq?.Definition != null && eq.IdMatches("rifle");
+                    if (isAutoRifle ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0))
+                    {
+                        Combat?.TryPrimaryAttack();
+                    }
+                }
+            }
+
+            // Close open container if walking away or if a wall/door blocks reach
+            if (OpenWorldContainer != null &&
+                (Vector2.Distance(transform.position, OpenWorldContainer.transform.position) > 2.2f ||
+                 !CanReachInteractable(transform.position, OpenWorldContainer)))
             {
                 OpenWorldContainer = null;
             }
@@ -321,6 +403,10 @@ namespace LastBlock.Player
             {
                 _shadowSr.transform.position = transform.position + new Vector3(0.05f, -0.13f, 0f);
                 _shadowSr.transform.rotation = Quaternion.identity;
+            }
+            if (_carriedGeneratorSr != null && _carriedGeneratorSr.enabled && _sr != null)
+            {
+                _carriedGeneratorSr.sortingOrder = _sr.sortingOrder + 2;
             }
         }
 
@@ -416,6 +502,7 @@ namespace LastBlock.Player
             _footstepTimer = 0.42f;
             SurfaceType surface = WorldGrid != null ? WorldGrid.GetSurfaceAtWorld(transform.position) : SurfaceType.Grass;
             float weightMult = Inventory != null ? Inventory.WeightNoiseMultiplier : 1f;
+            if (IsCarryingGenerator) weightMult *= 1.45f;
             float soundRadius = AcousticSystem.CalculateFootstepRadius(CurrentStance, surface, weightMult);
 
             string clip = AcousticSystem.GetSurfaceStepSfx(surface);
@@ -501,6 +588,9 @@ namespace LastBlock.Player
                 if (candidate == null) candidate = c.GetComponent<BedRestInteractable>();
                 if (candidate == null) continue;
 
+                if (!CanReachInteractable(origin, candidate))
+                    continue;
+
                 Vector2 toObj = (Vector2)c.transform.position - origin;
                 float d = toObj.magnitude;
                 float angleBias = Vector2.Angle(AimDirection, toObj) / 180f * 0.65f;
@@ -518,6 +608,23 @@ namespace LastBlock.Player
         private void ScanNearbyInteractables()
         {
             var target = FindBestInteractableTarget(out _);
+
+            if (IsCarryingGenerator)
+            {
+                if (target is DoorAndWindowInteractable door && !door.IsWindow && door.BarricadeTier == 0 && !door.IsLocked)
+                {
+                    HighlightedInteractableTransform = door.transform;
+                    ActiveInteractionPromptUk = door.IsOpen
+                        ? "[E] Зачинити двері | [ПКМ / B] Поставити генератор"
+                        : "[E] Відчинити двері ліктем | [ПКМ / B] Поставити генератор";
+                    return;
+                }
+
+                HighlightedInteractableTransform = null;
+                ActiveInteractionPromptUk = "[ПКМ / B / E] Поставити генератор на землю";
+                return;
+            }
+
             if (target == null)
             {
                 ActiveInteractionPromptUk = string.Empty;
@@ -550,21 +657,42 @@ namespace LastBlock.Player
             }
         }
 
-        private void ExecuteWorldInteract(bool barricadeAction)
+        private void ExecuteWorldInteract(bool secondaryAction)
         {
             var target = FindBestInteractableTarget(out _);
+
+            if (IsCarryingGenerator)
+            {
+                if (!secondaryAction && target is DoorAndWindowInteractable door && !door.IsWindow && door.BarricadeTier == 0 && !door.IsLocked)
+                {
+                    door.Interact(Inventory, transform);
+                    return;
+                }
+                TryDropCarriedGenerator();
+                return;
+            }
+
             if (target == null) return;
 
-            if (barricadeAction)
+            if (secondaryAction)
             {
-                if (target is DoorAndWindowInteractable portal)
+                // Prioritize nearby PortableGenerator or Door/Window even if a loot crate is closer!
+                var nearGen = FindNearestGeneratorStation(1.95f);
+                var nearPortal = target as DoorAndWindowInteractable ?? FindNearestPortal(1.75f);
+
+                if (nearGen != null && (nearPortal == null ||
+                    Vector2.Distance(transform.position, nearGen.transform.position) <= Vector2.Distance(transform.position, nearPortal.transform.position) + 0.25f))
                 {
-                    if (portal.TryAddBarricadePlank(Inventory))
+                    TryPickupGenerator(nearGen);
+                }
+                else if (nearPortal != null)
+                {
+                    if (nearPortal.TryAddBarricadePlank(Inventory))
                         Telemetry?.RecordBarricadeBuilt();
                 }
                 else
                 {
-                    GameEvents.RaiseToast("Барикадувати можна лише вікна та двері!", MoodleSeverity.Yellow);
+                    GameEvents.RaiseToast("Натисніть [ПКМ / B] біля генератора для перенесення або [B] біля вікон/дверей для барикади!", MoodleSeverity.Yellow);
                 }
                 return;
             }
@@ -759,10 +887,194 @@ namespace LastBlock.Player
             return false;
         }
 
+        private bool CanReachInteractable(Vector2 origin, Component target)
+        {
+            if (target == null) return false;
+            Vector2 targetPos = target.transform.position;
+            float dist = Vector2.Distance(origin, targetPos);
+
+            // 1. Doors & Windows themselves: reachable unless another wall lies strictly between player and the portal
+            if (target is DoorAndWindowInteractable portal)
+            {
+                if (dist > 1.55f) return false;
+                if (WorldGrid != null)
+                {
+                    Vector2Int startC = WorldGrid.WorldToCell(origin);
+                    Vector2Int endC = portal.CellCoords;
+                    int steps = Mathf.Max(4, Mathf.CeilToInt(dist * 5f));
+                    for (int s = 1; s < steps; s++)
+                    {
+                        Vector2 sample = Vector2.Lerp(origin, targetPos, s / (float)steps);
+                        Vector2Int sc = WorldGrid.WorldToCell(sample);
+                        if (sc == startC || sc == endC) continue;
+                        var cell = WorldGrid.GetCell(sc.x, sc.y);
+                        if (cell != null && cell.IsWall) return false;
+                    }
+                }
+                return true;
+            }
+
+            // 2. Containers, Stations, Beds & Ground Loot: block any solid wall or closed door collider between player and object!
+            RaycastHit2D wallHit = Physics2D.Linecast(origin, targetPos, 1 << GameConstants.LayerObstacles);
+            if (wallHit.collider != null && wallHit.collider.gameObject != target.gameObject)
+                return false;
+
+            if (WorldGrid != null)
+            {
+                Vector2Int startCell = WorldGrid.WorldToCell(origin);
+                Vector2Int endCell = WorldGrid.WorldToCell(targetPos);
+                int steps = Mathf.Max(6, Mathf.CeilToInt(dist * 6f));
+                bool crossedOpenDoor = false;
+
+                for (int s = 1; s < steps; s++)
+                {
+                    Vector2 sample = Vector2.Lerp(origin, targetPos, s / (float)steps);
+                    Vector2Int sc = WorldGrid.WorldToCell(sample);
+                    if (sc == endCell) continue;
+
+                    var cell = WorldGrid.GetCell(sc.x, sc.y);
+                    if (cell == null || cell.IsWall) return false;
+                    if (cell.Portal != null)
+                    {
+                        // Never allow looting/using items across windows or closed/barricaded doors!
+                        if (cell.Portal.IsWindow || !cell.Portal.CanPlayerPassThrough)
+                            return false;
+                        crossedOpenDoor = true;
+                    }
+                }
+
+                // Prevent reaching diagonally across a building perimeter unless standing in/across an open doorway
+                int startBld = WorldGrid.GetCell(startCell.x, startCell.y)?.BuildingId ?? -1;
+                int endBld = WorldGrid.GetCell(endCell.x, endCell.y)?.BuildingId ?? -1;
+                var startPortal = WorldGrid.GetCell(startCell.x, startCell.y)?.Portal;
+                if (startPortal != null && !startPortal.IsWindow && startPortal.CanPlayerPassThrough)
+                    crossedOpenDoor = true;
+
+                if (startBld != endBld && !crossedOpenDoor)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private WorldStation FindNearestGeneratorStation(float maxRadius)
+        {
+            if (_city == null) return null;
+            WorldStation best = null;
+            float bestDist = maxRadius;
+            Vector2 origin = transform.position;
+            for (int i = 0; i < _city.Stations.Count; i++)
+            {
+                var st = _city.Stations[i];
+                if (st == null || st.Kind != StationKind.PortableGenerator) continue;
+                float d = Vector2.Distance(origin, st.transform.position);
+                if (d <= bestDist && CanReachInteractable(origin, st))
+                {
+                    bestDist = d;
+                    best = st;
+                }
+            }
+            return best;
+        }
+
+        private DoorAndWindowInteractable FindNearestPortal(float maxRadius)
+        {
+            Collider2D[] cols = Physics2D.OverlapCircleAll(transform.position, maxRadius);
+            DoorAndWindowInteractable best = null;
+            float bestDist = maxRadius;
+            Vector2 origin = transform.position;
+            for (int i = 0; i < cols.Length; i++)
+            {
+                var p = cols[i].GetComponent<DoorAndWindowInteractable>();
+                if (p == null) continue;
+                float d = Vector2.Distance(origin, p.transform.position);
+                if (d <= bestDist && CanReachInteractable(origin, p))
+                {
+                    bestDist = d;
+                    best = p;
+                }
+            }
+            return best;
+        }
+
+        private void TryPickupGenerator(WorldStation station)
+        {
+            if (station == null || _city == null) return;
+            if (station.IsActive)
+            {
+                GameEvents.RaiseToast("Спочатку вимкніть працюючий генератор [E], перш ніж брати його в руки!", MoodleSeverity.Red);
+                return;
+            }
+
+            if (_city.PickupGeneratorStation(station, out var titleUk, out var fuelHours))
+            {
+                IsCarryingGenerator = true;
+                CarriedGeneratorTitleUk = titleUk;
+                CarriedGeneratorFuelHours = fuelHours;
+                OpenWorldContainer = null;
+                UpdateEquippedSprite();
+
+                AudioManager.Instance?.PlayAtPosition("barricade_hammer", transform.position, 0.55f, 16f);
+                AcousticSystem.Instance?.EmitSound(transform.position, 5.5f, "Підняття генератора", true);
+                GameEvents.RaiseToast("Ви взяли генератор в обидві руки! Рух повільніший, зброя недоступна. [ПКМ / B] — поставити.", MoodleSeverity.Yellow);
+            }
+        }
+
+        public bool TryDropCarriedGenerator()
+        {
+            if (!IsCarryingGenerator || _city == null) return false;
+
+            var placed = _city.PlaceCarriedGenerator(
+                transform.position,
+                AimDirection,
+                CarriedGeneratorTitleUk,
+                CarriedGeneratorFuelHours,
+                out var linkedBuildingName);
+
+            if (placed == null)
+            {
+                GameEvents.RaiseToast("Немає вільного місця поруч, щоб поставити генератор!", MoodleSeverity.Yellow);
+                return false;
+            }
+
+            IsCarryingGenerator = false;
+            CarriedGeneratorFuelHours = 0f;
+            UpdateEquippedSprite();
+
+            AudioManager.Instance?.PlayAtPosition("barricade_hammer", placed.transform.position, 0.70f, 18f);
+            AcousticSystem.Instance?.EmitSound(placed.transform.position, 7.0f, "Встановлення генератора", true);
+
+            if (!string.IsNullOrEmpty(linkedBuildingName))
+            {
+                GameEvents.RaiseToast($"Генератор встановлено й підключено до мережі: «{linkedBuildingName}»!", MoodleSeverity.Green);
+            }
+            else
+            {
+                GameEvents.RaiseToast("Генератор скинуто на землю. Поставте ближче до будівлі (до 5 клітинок), щоб заживити її.", MoodleSeverity.Yellow);
+            }
+            return true;
+        }
+
+        private void NotifyHandsBusyWithGenerator()
+        {
+            if (_handsFullToastCooldown > 0f) return;
+            _handsFullToastCooldown = 1.4f;
+            GameEvents.RaiseToast("Руки зайняті генератором! Натисніть [ПКМ] або [B], щоб кинути його й дістати зброю!", MoodleSeverity.Red);
+        }
+
         public void UpdateEquippedSprite()
         {
             if (_sr == null) _sr = GetComponent<SpriteRenderer>();
             if (_sr == null) return;
+
+            if (_carriedGeneratorSr != null)
+                _carriedGeneratorSr.enabled = IsCarryingGenerator;
+
+            if (IsCarryingGenerator)
+            {
+                _sr.sprite = SpriteRegistry.GetSprite("Entities/player_unarmed");
+                return;
+            }
 
             var eq = Inventory?.GetActiveEquippedItem();
             string spriteKey = "Entities/player_unarmed";

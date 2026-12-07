@@ -130,10 +130,18 @@ namespace LastBlock.AI
 
         private void HandleSoundEmitted(SoundEventData sound)
         {
-            if (IsDead || !sound.IsPlayerSource && sound.RadiusTiles < 12f) return;
+            if (IsDead || (!sound.IsPlayerSource && sound.RadiusTiles < 12f)) return;
 
             float dist = Vector2.Distance(transform.position, sound.Position);
-            float effectiveRadius = sound.RadiusTiles * HearingMultiplier;
+            float profileHearing = GameManager.Instance?.ActiveBalanceProfile != null
+                ? GameManager.Instance.ActiveBalanceProfile.ZombieHearingMultiplier
+                : 1.0f;
+            float effectiveRadius = sound.RadiusTiles * HearingMultiplier * profileHearing;
+
+            // Solid walls & closed doors muffle sound propagation by ~42%!
+            if (_grid != null && !_grid.HasLineOfSight(sound.Position, transform.position))
+                effectiveRadius *= 0.58f;
+
             if (dist <= effectiveRadius)
             {
                 _targetInvestigatePos = sound.Position;
@@ -340,6 +348,15 @@ namespace LastBlock.AI
             if (blockingPortal != null && !blockingPortal.CanPlayerPassThrough)
             {
                 _rb.linearVelocity = Vector2.zero;
+
+                // Calm wandering zombies stay inside their room instead of destroying level barricades unprovoked!
+                if (CurrentState == ZombieState.Wander || CurrentState == ZombieState.Idle)
+                {
+                    PickNewWanderTarget();
+                    _repathTimer = 0f;
+                    return;
+                }
+
                 if (_attackCooldown <= 0f)
                 {
                     _attackCooldown = 1.15f;
@@ -537,13 +554,16 @@ namespace LastBlock.AI
 
         private void PickNewWanderTarget()
         {
-            _stateTimer = Random.Range(4f, 8f);
+            _stateTimer = Random.Range(4.5f, 9f);
             Vector2 cur = transform.position;
-            for (int i = 0; i < 8; i++)
+            int myBuildingId = _grid != null ? _grid.GetBuildingIdAtWorld(cur) : -1;
+
+            for (int i = 0; i < 12; i++)
             {
-                Vector2 cand = cur + Random.insideUnitCircle * 5.5f;
+                float radius = myBuildingId >= 0 ? 3.4f : 5.2f;
+                Vector2 cand = cur + Random.insideUnitCircle * radius;
                 var cell = _grid?.GetCellAtWorld(cand);
-                if (cell != null && cell.IsWalkableForPlayer)
+                if (cell != null && cell.IsWalkableForPlayer && cell.BuildingId == myBuildingId && _grid.HasLineOfSight(cur, cand))
                 {
                     _targetInvestigatePos = cand;
                     return;

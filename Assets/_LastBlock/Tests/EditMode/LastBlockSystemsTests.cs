@@ -143,6 +143,65 @@ namespace LastBlock.Tests
             Assert.IsFalse(cell.IsWalkableForPlayer);
         }
 
+        [Test]
+        public void LevelDesignScanner_ClassifiesPaintedTileSurfacesAndGeneratorLinks()
+        {
+            Assert.AreEqual(SurfaceType.BrokenGlass, AuthoredSectorScanner.ClassifyTileSurface("tile_broken_glass", SurfaceType.Grass));
+            Assert.AreEqual(SurfaceType.CreakyWood, AuthoredSectorScanner.ClassifyTileSurface("tile_creaky_wood", SurfaceType.Grass));
+            Assert.AreEqual(SurfaceType.CeramicTile, AuthoredSectorScanner.ClassifyTileSurface("tile_pharmacy_floor", SurfaceType.Grass));
+            Assert.AreEqual(SurfaceType.Asphalt, AuthoredSectorScanner.ClassifyTileSurface("tile_asphalt_cracked", SurfaceType.Grass));
+            Assert.AreEqual(SurfaceType.Concrete, AuthoredSectorScanner.ClassifyTileSurface("tile_store_floor", SurfaceType.Grass));
+
+            var buildings = new List<BuildingInstance>
+            {
+                new BuildingInstance { Id = 1, Bounds = new RectInt(16, 51, 17, 14) },
+                new BuildingInstance { Id = 3, Bounds = new RectInt(50, 24, 16, 13) }
+            };
+            int nearestToGrocery = AuthoredSectorScanner.FindNearestBuildingWithinDistance(buildings, new Vector2(48.5f, 30.5f), 5.5f);
+            Assert.AreEqual(3, nearestToGrocery, "Outdoor generator placed next to Grocery Store must auto-link to Building ID 3.");
+        }
+
+        [Test]
+        public void GeneratorCarryAndLootRebalance_ShowCarryMoodleAndCapSectorHeavyWeapons()
+        {
+            if (!CanInstantiateUnityGameObjects())
+                Assert.Ignore("Skipping GameObject test in standalone .NET test runner; run via Unity Test Runner.");
+
+            var go = new GameObject("TestCarryAndLoot");
+            var health = go.AddComponent<AnatomicalHealthSystem>();
+            var inv = go.AddComponent<InventorySystem>();
+            health.ResetFullHealth();
+
+            var moodles = new List<MoodleEntry>();
+            MoodleSystem.EvaluateMoodles(health, inv, moodles, isCarryingGenerator: true);
+            Assert.IsTrue(moodles.Exists(m => m.Code == "CARRY" && m.Severity == MoodleSeverity.Yellow),
+                "Carrying a generator in both hands must display the yellow CARRY moodle.");
+
+            // Verify 5 MilitaryArmory crates never exceed the 2-heavy-weapon cap across the sector
+            var rng = new System.Random(7042);
+            int heavyWeaponsSpawned = 0;
+            int totalHeavyCountInCrates = 0;
+            for (int i = 0; i < 5; i++)
+            {
+                var cGo = new GameObject($"Crate_{i}");
+                var cont = cGo.AddComponent<WorldContainer>();
+                var cfg = cGo.AddComponent<AuthoredLootConfig>();
+                cfg.Preset = LootPresetType.MilitaryArmory;
+                cfg.PopulateContainer(cont, "Checkpoint", rng, ref heavyWeaponsSpawned);
+
+                for (int j = 0; j < cont.Items.Count; j++)
+                {
+                    string id = cont.Items[j].ItemId;
+                    if (id == "shotgun" || id == "rifle")
+                        totalHeavyCountInCrates++;
+                }
+                UnityEngine.Object.DestroyImmediate(cGo);
+            }
+
+            Assert.LessOrEqual(totalHeavyCountInCrates, 2, "Sector-wide heavy firearms from MilitaryArmory crates must be capped at 2.");
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+
         // ====================================================================
         // ENGINE COMPONENT TESTS (Run inside Unity Editor Test Runner)
         // ====================================================================
