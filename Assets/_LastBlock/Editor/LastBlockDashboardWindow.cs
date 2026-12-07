@@ -12,7 +12,6 @@ namespace LastBlock.Editor
     /// </summary>
     public class LastBlockDashboardWindow : EditorWindow
     {
-        private int _previewSeed = 7042;
         private Vector2 _scroll;
 
         [MenuItem("LAST BLOCK/Open Control Dashboard (Панель керування)", priority = 0)]
@@ -102,23 +101,19 @@ namespace LastBlock.Editor
             if (city != null)
             {
                 EditorGUI.BeginChangeCheck();
-                bool useAuthored = EditorGUILayout.ToggleLeft(
-                    "Використовувати авторську карту зі сцени (Sector7D_AuthoredTemplate)",
-                    city.UseAuthoredSceneMap);
                 bool showGizmos = EditorGUILayout.ToggleLeft(
                     "Показувати сітку 10x10, назви будівель та лінії генераторів у Scene View",
                     city.ShowLevelDesignGizmos);
                 if (EditorGUI.EndChangeCheck())
                 {
                     Undo.RecordObject(city, "Toggle Level Design Settings");
-                    city.UseAuthoredSceneMap = useAuthored;
                     city.ShowLevelDesignGizmos = showGizmos;
                     EditorUtility.SetDirty(city);
                     SceneView.RepaintAll();
                 }
             }
 
-            // --- BUILD & PROCEDURAL PREVIEW SECTION ---
+            // --- BUILD SECTION ---
             GUILayout.Space(12f);
             EditorGUILayout.LabelField("Інструменти побудови проєкту", EditorStyles.boldLabel);
 
@@ -132,29 +127,6 @@ namespace LastBlock.Editor
             {
                 LastBlockProjectBuilder.BuildWindowsStandalone();
             }
-
-            GUILayout.Space(10f);
-            EditorGUILayout.LabelField("Тест процедурного режиму (якщо авторську карту вимкнено)", EditorStyles.boldLabel);
-            _previewSeed = EditorGUILayout.IntField("Seed генерації:", _previewSeed);
-
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("Згенерувати процедурне прев'ю", GUILayout.Height(26f)))
-            {
-                if (!EditorApplication.isPlaying && city != null)
-                {
-                    city.GenerateProceduralSector(_previewSeed);
-                    SceneView.RepaintAll();
-                }
-            }
-            if (GUILayout.Button("Очистити процедурне прев'ю", GUILayout.Height(26f)))
-            {
-                if (!EditorApplication.isPlaying && city != null)
-                {
-                    city.ClearExistingSector();
-                    SceneView.RepaintAll();
-                }
-            }
-            EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.EndScrollView();
         }

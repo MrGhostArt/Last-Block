@@ -19,7 +19,6 @@ namespace LastBlock.Core
         public static GameManager Instance { get; private set; }
 
         public SurvivalBalanceProfileSO ActiveBalanceProfile;
-        public int CurrentSeed { get; private set; } = 7042;
         public int CurrentDay { get; private set; } = 1;
         public float HourOfDay { get; private set; } = 8.5f; // Starts 08:30 AM
         public float TotalElapsedGameHours { get; private set; }
@@ -73,7 +72,7 @@ namespace LastBlock.Core
         private void Start()
         {
             EnsureCoreSceneObjects();
-            StartNewSurvivalRun(Random.Range(1000, 99999), startPausedOnMenu: true);
+            StartNewSurvivalRun(startPausedOnMenu: true);
         }
 
         private void OnEnable()
@@ -216,9 +215,8 @@ namespace LastBlock.Core
             }
         }
 
-        public void StartNewSurvivalRun(int seed, bool startPausedOnMenu = false)
+        public void StartNewSurvivalRun(bool startPausedOnMenu = false)
         {
-            CurrentSeed = seed;
             CurrentDay = 1;
             HourOfDay = 8.5f;
             TotalElapsedGameHours = 0f;
@@ -228,7 +226,7 @@ namespace LastBlock.Core
             _powerShutoffAnnounced = false;
             _spoilageTickAccumulator = 0f;
 
-            City.GenerateSector(CurrentSeed);
+            City.LoadSector();
             Lighting.Initialize(FindGlobalLight(), City.Buildings);
             Player.Initialize(City, FieldOfView);
             Player.Health.BindClock(() => (CurrentDay, HourOfDay));
@@ -252,7 +250,7 @@ namespace LastBlock.Core
 
             if (!startPausedOnMenu)
             {
-                GameEvents.RaiseToast($"Сектор-7Д (Зерно #{CurrentSeed}). Виживіть якомога довше!", MoodleSeverity.Green);
+                GameEvents.RaiseToast("Карантинний Сектор-7Д. Виживіть якомога довше!", MoodleSeverity.Green);
             }
             GameEvents.RaiseTimeUpdated(CurrentDay, HourOfDay, CurrentWeather);
         }

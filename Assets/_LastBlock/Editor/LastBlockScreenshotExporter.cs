@@ -49,10 +49,16 @@ namespace LastBlock.Editor
             var pp = ppGo.AddComponent<PostProcessingAtmosphereController>();
             pp.InitializeVolume();
 
-            // 2. Generate full Sector-7D world
+            // 2. Load static Sector-7D authored map
             var cityGo = new GameObject("CityGenerator");
             var city = cityGo.AddComponent<CityGenerator>();
-            city.GenerateSector(7042);
+            var savedMapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_LastBlock/Prefabs/Sector7D_AuthoredMap.prefab");
+            if (savedMapPrefab != null)
+            {
+                var mapInst = (GameObject)PrefabUtility.InstantiatePrefab(savedMapPrefab, cityGo.transform);
+                mapInst.name = CityGenerator.AuthoredTemplateName;
+            }
+            city.LoadSector();
 
             var lightCtrlGo = new GameObject("DayNightLighting");
             var lighting = lightCtrlGo.AddComponent<DayNightLightingController>();

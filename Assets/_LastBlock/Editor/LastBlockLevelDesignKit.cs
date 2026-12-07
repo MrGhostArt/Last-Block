@@ -30,7 +30,6 @@ namespace LastBlock.Editor
 
         static LastBlockLevelDesignKit()
         {
-            CityGenerator.EditorTileAssetResolver = ResolveEditorTileAsset;
             EditorApplication.delayCall += AutoUpgradeExistingPaletteMaterial;
             EditorApplication.delayCall += AutoRepairDefaultBuildingZonesInScene;
         }
@@ -83,15 +82,6 @@ namespace LastBlock.Editor
             }
         }
 
-        private static Tile ResolveEditorTileAsset(string relativePath, Tile.ColliderType colliderType)
-        {
-            string fileName = Path.GetFileName(relativePath);
-            string assetPath = $"{TilesDir}/{fileName}.asset";
-            var tile = AssetDatabase.LoadAssetAtPath<Tile>(assetPath);
-            if (tile != null) return tile;
-            return null;
-        }
-
         [MenuItem("LAST BLOCK/Режим левел-дизайнера/1. Підготувати палітру, префаби та розгорнути карту (1 клік)", priority = 10)]
         public static void SetupFullLevelDesignWorkspace()
         {
@@ -115,13 +105,17 @@ namespace LastBlock.Editor
 
             if (city != null)
             {
-                // NEVER overwrite an existing authored map from the Setup button (prevents accidental Esc/Cancel resets!)
                 if (!city.HasAuthoredTemplate)
                 {
-                    city.UnpackProceduralToAuthoredTemplate(7042);
+                    var savedMapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(AuthoredMapBackupPrefabPath);
+                    if (savedMapPrefab != null)
+                    {
+                        var mapInst = (GameObject)PrefabUtility.InstantiatePrefab(savedMapPrefab, city.transform);
+                        mapInst.name = CityGenerator.AuthoredTemplateName;
+                        PrefabUtility.UnpackPrefabInstance(mapInst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                    }
                 }
 
-                city.UseAuthoredSceneMap = true;
                 city.ShowLevelDesignGizmos = true;
                 EditorUtility.SetDirty(city);
                 SaveAuthoredMapBackup();

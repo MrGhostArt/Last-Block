@@ -16,7 +16,6 @@ namespace LastBlock.World
     {
         public static void BakeRuntimeWorld(
             Transform runtimeRoot,
-            int seed,
             out WorldGrid grid,
             out Vector2 playerSpawnPos,
             List<BuildingInstance> buildings,
@@ -26,7 +25,7 @@ namespace LastBlock.World
             List<Vector2> zombieSpawnPoints,
             Dictionary<int, ZombieArchetype> zombieArchetypeOverrides)
         {
-            var rng = new System.Random(seed);
+            var rng = new System.Random(UnityEngine.Random.Range(1, int.MaxValue));
 
             Tilemap groundMap = FindTilemap(runtimeRoot, "GroundTilemap");
             Tilemap floorMap = FindTilemap(runtimeRoot, "FloorTilemap");

@@ -48,7 +48,6 @@ namespace LastBlock.UI
         private int _journalSubTab = 0; // 0 = Stats, 1 = Medical Chart, 2 = Lore Notes, 3 = Memorial
         private LoreNoteEntry _activeReadingNote;
         private GameActionKey? _awaitingRebindAction;
-        private string _seedInputText = "7042";
         private int _selectedBalanceIndex = 1; // 0 = Explorer, 1 = Hardcore GDD, 2 = Brutal Realism
         private bool _showLabDemoTools;
 
@@ -88,12 +87,6 @@ namespace LastBlock.UI
             GameEvents.OnToastMessage -= HandleToast;
             GameEvents.OnPlayerDied -= HandlePlayerDied;
             Cursor.visible = true;
-        }
-
-        private void Start()
-        {
-            if (GameManager.Instance != null)
-                _seedInputText = GameManager.Instance.CurrentSeed.ToString();
         }
 
         private void HandleToast(string msg, MoodleSeverity sev)
@@ -1004,7 +997,7 @@ namespace LastBlock.UI
             {
                 float threat = gm.Director != null ? gm.Director.AdaptiveThreatRating : 0f;
                 GUI.Label(new Rect(body.x + 20, body.y + 16, 880, 460),
-                    $"ПОЗИВНИЙ: {t.SurvivorCodeName}   |   ЗЕРНО КАРТИ: #{gm.CurrentSeed}\n\n" +
+                    $"ПОЗИВНИЙ: {t.SurvivorCodeName}   |   ЛОКАЦІЯ: Карантинний Сектор-7Д\n\n" +
                     $"--- [ БІОМЕТРИКА ТА ВИТРИВАЛІСТЬ ] ---\n" +
                     $"• Прожито днів: {t.DaysSurvived} (Загалом годин: {t.TotalHoursSurvived:F1} год)\n" +
                     $"• Пройдена дистанція: {t.DistanceWalkedKm:F2} км ({t.DistanceWalkedMeters:F0} м)\n\n" +
@@ -1257,7 +1250,7 @@ namespace LastBlock.UI
             // Translucent dark tint so the live Sector-7D rainy drone flyover shines right behind the menu!
             DrawSolidRect(new Rect(0, 0, refW, refH), new Color(0.025f, 0.032f, 0.040f, 0.52f));
 
-            Rect card = new Rect((refW - 680f) * 0.5f, (refH - 540f) * 0.5f, 680f, 540f);
+            Rect card = new Rect((refW - 680f) * 0.5f, (refH - 504f) * 0.5f, 680f, 504f);
             GUI.Box(card, GUIContent.none, _panelStyle);
             DrawSolidRect(new Rect(card.x, card.y, card.width, 6f), GameConstants.ColorRust);
 
@@ -1270,12 +1263,8 @@ namespace LastBlock.UI
             float cx = card.x + 110f;
             float y = card.y + 130f;
 
-            GUI.Label(new Rect(cx, y, 200, 26), "Зерно генерації (Seed):", _bodyLabelStyle);
-            _seedInputText = GUI.TextField(new Rect(cx + 210, y, 140, 26), _seedInputText);
-            if (GUI.Button(new Rect(cx + 360, y, 100, 26), "Випадкове", _buttonStyle))
-                _seedInputText = UnityEngine.Random.Range(1000, 99999).ToString();
-
-            y += 36f;
+            GUI.Label(new Rect(cx, y, 460f, 22f), "Рівень складності виживання:", _smallLabelStyle);
+            y += 24f;
             string[] diffLabels = { "Дослідник", "Хардкор (ГДД)", "Реалізм" };
             for (int d = 0; d < 3; d++)
             {
@@ -1291,11 +1280,10 @@ namespace LastBlock.UI
             y += 40f;
             if (GUI.Button(new Rect(cx, y, 460, 44), "ПОЧАТИ НОВЕ ВИЖИВАННЯ", _buttonStyle))
             {
-                if (!int.TryParse(_seedInputText, out int seed)) seed = 7042;
                 if (GameManager.Instance != null)
                 {
                     GameManager.Instance.ActiveBalanceProfile = SurvivalBalanceProfileSO.CreateRuntimePreset(_selectedBalanceIndex);
-                    GameManager.Instance.StartNewSurvivalRun(seed, startPausedOnMenu: false);
+                    GameManager.Instance.StartNewSurvivalRun(startPausedOnMenu: false);
                 }
                 CurrentModal = ActiveModalWindow.None;
                 AudioManager.Instance?.PlayUi();
@@ -1357,9 +1345,7 @@ namespace LastBlock.UI
 
             if (GUI.Button(new Rect(card.x + 140, card.y + 400, 440, 46), "ПОЧАТИ НОВЕ ВИЖИВАННЯ (НОВИЙ ПЕРСОНАЖ)", _buttonStyle))
             {
-                int nextSeed = UnityEngine.Random.Range(1000, 99999);
-                _seedInputText = nextSeed.ToString();
-                GameManager.Instance?.StartNewSurvivalRun(nextSeed, startPausedOnMenu: false);
+                GameManager.Instance?.StartNewSurvivalRun(startPausedOnMenu: false);
                 CurrentModal = ActiveModalWindow.None;
             }
 

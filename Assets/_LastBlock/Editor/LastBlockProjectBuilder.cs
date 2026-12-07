@@ -272,7 +272,6 @@ namespace LastBlock.Editor
                 var mapInst = (GameObject)PrefabUtility.InstantiatePrefab(savedMapPrefab, cityGo.transform);
                 mapInst.name = CityGenerator.AuthoredTemplateName;
                 PrefabUtility.UnpackPrefabInstance(mapInst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-                cityGen.UseAuthoredSceneMap = true;
             }
 
             var directorGo = new GameObject("AdaptiveAIDirector");
