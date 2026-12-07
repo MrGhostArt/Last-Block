@@ -32,6 +32,7 @@ namespace LastBlock.AI
         private Transform _hpBarRoot;
         private SpriteRenderer _hpBgSr;
         private SpriteRenderer _hpFillSr;
+        private SpriteRenderer _telegraphSr;
         private Rigidbody2D _rb;
 
         private readonly List<Vector2> _waypoints = new List<Vector2>();
@@ -40,6 +41,12 @@ namespace LastBlock.AI
         private Vector2 _lastHitDirection = Vector2.right;
         private float _repathTimer;
         private float _attackCooldown;
+        private ZombieAttackPhase _attackPhase = ZombieAttackPhase.None;
+        private ZombieAttackKind _activeAttackKind = ZombieAttackKind.ClawSwipe;
+        private float _attackPhaseTimer;
+        private float _windUpTotalDuration;
+        private Vector2 _lockedAttackDir = Vector2.right;
+        private bool _attackConnected;
         private float _groanTimer;
         private float _staggerTimer;
         private float _hitFlashTimer;
@@ -48,6 +55,10 @@ namespace LastBlock.AI
         private float _stateTimer;
 
         public bool IsDead => CurrentState == ZombieState.Dead;
+        public ZombieAttackPhase AttackPhase => _attackPhase;
+        public ZombieAttackKind ActiveAttackKind => _activeAttackKind;
+        public Vector2 LockedAttackDirection => _lockedAttackDir;
+        public bool LastAttackConnected => _attackConnected;
 
         public void Initialize(
             ZombieArchetype archetype,
@@ -66,6 +77,7 @@ namespace LastBlock.AI
 
             _shadowSr = ContactShadowUtility.AttachShadow(transform, new Vector2(0.05f, -0.14f), new Vector2(0.94f, 0.64f), 0.50f, 1);
             BuildWorldHealthBar();
+            BuildAttackTelegraphIndicator();
 
             _rb = GetComponent<Rigidbody2D>();
             _rb.gravityScale = 0f;
@@ -197,6 +209,20 @@ namespace LastBlock.AI
             _hpFillSr.enabled = false;
         }
 
+        private void BuildAttackTelegraphIndicator()
+        {
+            var old = transform.Find("AttackTelegraphArc");
+            if (old != null) Destroy(old.gameObject);
+
+            var go = new GameObject("AttackTelegraphArc");
+            go.transform.SetParent(transform, false);
+            _telegraphSr = go.AddComponent<SpriteRenderer>();
+            _telegraphSr.sprite = SpriteRegistry.GetSprite("Entities/fx_slash_arc", new Vector2(0.25f, 0.5f), 42f);
+            _telegraphSr.sortingLayerName = GameConstants.SortProjectiles;
+            _telegraphSr.sortingOrder = 20;
+            _telegraphSr.enabled = false;
+        }
+
         private void Update()
         {
             if (IsDead) return;
@@ -222,6 +248,17 @@ namespace LastBlock.AI
                 if (_sr != null)
                     _sr.color = _hitFlashTimer > 0f ? new Color(1.0f, 0.48f, 0.44f, 1f) : Color.white;
             }
+            else if (_sr != null && _attackPhase == ZombieAttackPhase.WindUp && _activeAttackKind == ZombieAttackKind.BiteLunge)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 24f);
+                _sr.color = Color.Lerp(Color.white, new Color(1.0f, 0.62f, 0.58f, 1f), pulse * 0.65f);
+            }
+            else if (_sr != null && _sr.color != Color.white)
+            {
+                _sr.color = Color.white;
+            }
+
+            UpdateTelegraphVisual(visible);
 
             if (_hpBarVisibleTimer > 0f)
                 _hpBarVisibleTimer -= dt;
@@ -249,7 +286,14 @@ namespace LastBlock.AI
             }
 
             CheckSpikeTrapUnderfoot();
-            UpdatePerceptionAndState(dt);
+            if (_attackPhase != ZombieAttackPhase.None)
+            {
+                SimulateAttackTick(dt);
+            }
+            else
+            {
+                UpdatePerceptionAndState(dt);
+            }
             UpdateGroanAmbience(dt);
         }
 
@@ -314,10 +358,10 @@ namespace LastBlock.AI
                         CurrentState = ZombieState.InvestigateSound;
                 }
 
-                // Melee bite/claw attack on player
-                if (distToPlayer <= 0.98f && (_grid == null || _grid.HasLineOfSight(myPos, playerPos)))
+                // Telegraphed melee wind-up instead of 0-frame instant hitscan aura
+                if (_attackCooldown <= 0f && distToPlayer <= 1.02f && (_grid == null || _grid.HasLineOfSight(myPos, playerPos)))
                 {
-                    TryAttackPlayer();
+                    BeginAttackWindUp();
                 }
             }
             else if (CurrentState == ZombieState.InvestigateSound || CurrentState == ZombieState.InvestigateLight)
@@ -341,6 +385,25 @@ namespace LastBlock.AI
 
         private void ExecuteMovementFixed(float fdt)
         {
+            if (_attackPhase != ZombieAttackPhase.None)
+            {
+                if (_attackPhase == ZombieAttackPhase.WindUp)
+                {
+                    _rb.linearVelocity = Vector2.Lerp(_rb.linearVelocity, -_lockedAttackDir * 0.32f, fdt * 12f);
+                    float lockAng = Mathf.Atan2(_lockedAttackDir.y, _lockedAttackDir.x) * Mathf.Rad2Deg;
+                    transform.rotation = Quaternion.Lerp(transform.rotation, Quaternion.Euler(0f, 0f, lockAng), fdt * 14f);
+                }
+                else if (_attackPhase == ZombieAttackPhase.Lunge)
+                {
+                    _rb.linearVelocity = Vector2.MoveTowards(_rb.linearVelocity, Vector2.zero, fdt * 18f);
+                }
+                else
+                {
+                    _rb.linearVelocity = Vector2.zero;
+                }
+                return;
+            }
+
             Vector2 myPos = _rb.position;
 
             // Check if blocked by an adjacent closed Door or Barricaded Window!
@@ -416,24 +479,188 @@ namespace LastBlock.AI
             return cell?.Portal;
         }
 
-        private void TryAttackPlayer()
+        public void BeginAttackWindUp(ZombieAttackKind? forcedKind = null)
         {
-            if (_attackCooldown > 0f || _player?.Health == null) return;
-            _attackCooldown = Archetype == ZombieArchetype.Sprinter ? 0.85f : 1.20f;
+            if (_attackCooldown > 0f || _player?.Health == null || _player.Health.IsDead)
+                return;
+
+            Vector2 myPos = transform.position;
+            Vector2 toPlayer = (Vector2)_player.transform.position - myPos;
+            _lockedAttackDir = toPlayer.sqrMagnitude > 0.0001f ? toPlayer.normalized : (Vector2)transform.right;
+
+            if (forcedKind.HasValue)
+            {
+                _activeAttackKind = forcedKind.Value;
+            }
+            else
+            {
+                Vector2 incomingOnPlayer = (myPos - (Vector2)_player.transform.position).normalized;
+                HitSector sector = AnatomicalHealthSystem.ClassifyIncomingHitSector(_player.AimDirection, incomingOnPlayer);
+                float biteChance = sector == HitSector.Rear ? 0.45f : 0.28f;
+                _activeAttackKind = Random.value < biteChance ? ZombieAttackKind.BiteLunge : ZombieAttackKind.ClawSwipe;
+            }
+
+            if (_activeAttackKind == ZombieAttackKind.BiteLunge)
+            {
+                _windUpTotalDuration = Archetype == ZombieArchetype.Sprinter ? 0.34f
+                    : Archetype == ZombieArchetype.ArmoredHazmat ? 0.52f
+                    : 0.44f;
+            }
+            else
+            {
+                _windUpTotalDuration = Archetype == ZombieArchetype.Sprinter ? 0.24f
+                    : Archetype == ZombieArchetype.ArmoredHazmat ? 0.44f
+                    : 0.34f;
+            }
+
+            _attackPhase = ZombieAttackPhase.WindUp;
+            _attackPhaseTimer = _windUpTotalDuration;
+            _attackConnected = false;
+            CurrentState = ZombieState.AttackPlayer;
+
+            float angle = Mathf.Atan2(_lockedAttackDir.y, _lockedAttackDir.x) * Mathf.Rad2Deg;
+            transform.rotation = Quaternion.Euler(0f, 0f, angle);
 
             if (AudioManager.Instance != null)
-                AudioManager.Instance.PlayAtPosition("zombie_attack", transform.position, 0.78f, 18f);
+            {
+                string sfx = _activeAttackKind == ZombieAttackKind.BiteLunge ? "zombie_alert" : "zombie_groan";
+                float vol = _activeAttackKind == ZombieAttackKind.BiteLunge ? 0.72f : 0.55f;
+                float pitchVar = _activeAttackKind == ZombieAttackKind.BiteLunge ? 0.18f : 0.12f;
+                AudioManager.Instance.PlayAtPosition(sfx, myPos, vol, 16f, pitchVar);
+            }
+        }
 
-            BodyZone zone = _player.Health.PickRandomCombatZone();
-            float roll = Random.value;
-            WoundType wType = roll < 0.45f ? WoundType.Scratch
-                : roll < 0.82f ? WoundType.Laceration
-                : WoundType.DeepWound;
+        /// <summary>
+        /// Advances the 3-phase zombie melee attack cycle (WindUp -> Lunge cone check -> Recovery).
+        /// Exposed for deterministic EditMode combat tests.
+        /// </summary>
+        public void SimulateAttackTick(float dt)
+        {
+            if (_attackPhase == ZombieAttackPhase.None) return;
 
-            bool canFracture = Archetype == ZombieArchetype.ArmoredHazmat && roll > 0.65f;
-            _player.Health.ApplyAnatomicalDamage(zone, AttackDamage, wType, canFracture);
-            TopDownCameraFollow.Instance?.AddTrauma(0.38f);
-            GameManager.Instance?.PostProcessing?.TriggerShockPulse(0.65f);
+            if (_player == null || _player.Health == null || _player.Health.IsDead)
+            {
+                CancelActiveAttack(false);
+                CurrentState = ZombieState.Wander;
+                return;
+            }
+
+            _attackPhaseTimer -= dt;
+
+            if (_attackPhase == ZombieAttackPhase.WindUp)
+            {
+                float progress = 1f - Mathf.Clamp01(_attackPhaseTimer / Mathf.Max(0.01f, _windUpTotalDuration));
+                // Track only slowly during the first half of wind-up; lock direction completely during final 45% so sidesteps dodge cleanly!
+                if (progress < 0.55f)
+                {
+                    Vector2 toPlayer = (Vector2)_player.transform.position - (Vector2)transform.position;
+                    if (toPlayer.sqrMagnitude > 0.001f && (_grid == null || _grid.HasLineOfSight(transform.position, _player.transform.position)))
+                    {
+                        float curAng = Mathf.Atan2(_lockedAttackDir.y, _lockedAttackDir.x) * Mathf.Rad2Deg;
+                        float targetAng = Mathf.Atan2(toPlayer.y, toPlayer.x) * Mathf.Rad2Deg;
+                        float nextAng = Mathf.MoveTowardsAngle(curAng, targetAng, 75f * dt) * Mathf.Deg2Rad;
+                        _lockedAttackDir = new Vector2(Mathf.Cos(nextAng), Mathf.Sin(nextAng));
+                    }
+                }
+
+                if (_attackPhaseTimer <= 0f)
+                {
+                    ExecuteLungeStrike();
+                }
+            }
+            else if (_attackPhase == ZombieAttackPhase.Lunge)
+            {
+                if (_attackPhaseTimer <= 0f)
+                {
+                    _attackPhase = ZombieAttackPhase.Recovery;
+                    _attackPhaseTimer = _attackConnected ? 0.24f : 0.38f;
+                    _attackCooldown = Archetype == ZombieArchetype.Sprinter ? 0.72f : 1.02f;
+                    if (_rb != null) _rb.linearVelocity = Vector2.zero;
+                }
+            }
+            else if (_attackPhase == ZombieAttackPhase.Recovery)
+            {
+                if (_attackPhaseTimer <= 0f)
+                {
+                    _attackPhase = ZombieAttackPhase.None;
+                    if (CurrentState == ZombieState.AttackPlayer)
+                        CurrentState = ZombieState.Chase;
+                }
+            }
+        }
+
+        private void ExecuteLungeStrike()
+        {
+            if (_telegraphSr != null) _telegraphSr.enabled = false;
+
+            _attackPhase = ZombieAttackPhase.Lunge;
+            _attackPhaseTimer = 0.12f;
+
+            Vector2 myPos = transform.position;
+            if (_rb != null)
+            {
+                float lungeSpeed = _activeAttackKind == ZombieAttackKind.BiteLunge ? 4.4f : 3.3f;
+                _rb.linearVelocity = _lockedAttackDir * lungeSpeed;
+            }
+
+            if (AudioManager.Instance != null)
+                AudioManager.Instance.PlayAtPosition("zombie_attack", myPos, 0.78f, 18f);
+
+            float maxReach = _activeAttackKind == ZombieAttackKind.BiteLunge ? 1.14f : 1.06f;
+            float maxHalfAngle = _activeAttackKind == ZombieAttackKind.BiteLunge ? 32f : 38f;
+            Color slashTint = _activeAttackKind == ZombieAttackKind.BiteLunge
+                ? new Color(0.96f, 0.20f, 0.18f, 0.90f)
+                : new Color(0.95f, 0.62f, 0.24f, 0.82f);
+            CombatVfxManager.SpawnMeleeSlash(myPos, _lockedAttackDir, maxReach, slashTint, false);
+
+            // Real forward-cone hit registration at the moment of lunge
+            Vector2 playerPos = _player.transform.position;
+            Vector2 toPlayer = playerPos - myPos;
+            float dist = toPlayer.magnitude;
+            float angleOff = dist > 0.001f ? Vector2.Angle(_lockedAttackDir, toPlayer) : 0f;
+            bool clearLoS = _grid == null || _grid.HasLineOfSight(myPos, playerPos);
+
+            if (dist <= maxReach && (angleOff <= maxHalfAngle || dist < 0.32f) && clearLoS)
+            {
+                _attackConnected = true;
+                _player.ReceiveZombieAttack(myPos, AttackDamage, _activeAttackKind, Archetype);
+            }
+            else
+            {
+                _attackConnected = false;
+            }
+        }
+
+        private void UpdateTelegraphVisual(bool visibleInFov)
+        {
+            if (_telegraphSr == null) return;
+            if (!visibleInFov || _attackPhase != ZombieAttackPhase.WindUp)
+            {
+                _telegraphSr.enabled = false;
+                return;
+            }
+
+            _telegraphSr.enabled = true;
+            float progress = 1f - Mathf.Clamp01(_attackPhaseTimer / Mathf.Max(0.01f, _windUpTotalDuration));
+            float baseAngle = Mathf.Atan2(_lockedAttackDir.y, _lockedAttackDir.x) * Mathf.Rad2Deg;
+            _telegraphSr.transform.position = transform.position + (Vector3)(_lockedAttackDir * (0.28f + progress * 0.14f));
+            _telegraphSr.transform.rotation = Quaternion.Euler(0f, 0f, baseAngle);
+
+            float scale = Mathf.Lerp(0.58f, _activeAttackKind == ZombieAttackKind.BiteLunge ? 1.05f : 0.92f, progress);
+            _telegraphSr.transform.localScale = new Vector3(scale, scale, 1f);
+            _telegraphSr.color = _activeAttackKind == ZombieAttackKind.BiteLunge
+                ? new Color(0.98f, 0.18f, 0.16f, Mathf.Lerp(0.32f, 0.80f, progress))
+                : new Color(1.00f, 0.64f, 0.20f, Mathf.Lerp(0.24f, 0.64f, progress));
+        }
+
+        private void CancelActiveAttack(bool interruptedByShove)
+        {
+            if (_attackPhase == ZombieAttackPhase.None) return;
+            _attackPhase = ZombieAttackPhase.None;
+            _attackPhaseTimer = 0f;
+            _attackConnected = false;
+            if (_telegraphSr != null) _telegraphSr.enabled = false;
+            _attackCooldown = interruptedByShove ? 0.68f : 0.52f;
         }
 
         private void CheckSpikeTrapUnderfoot()
@@ -447,15 +674,19 @@ namespace LastBlock.AI
             }
         }
 
-        public void TakeDamage(float damage, Vector2 knockbackImpulse, bool isGunshot)
+        public void TakeDamage(float damage, Vector2 knockbackImpulse, bool isGunshot, bool isShove = false)
         {
             if (IsDead) return;
 
             if (Archetype == ZombieArchetype.ArmoredHazmat && !isGunshot)
                 damage *= 0.75f; // Hazmat suit resists light melee slashes
 
+            bool interruptedAttack = _attackPhase == ZombieAttackPhase.WindUp || _attackPhase == ZombieAttackPhase.Lunge;
+            if (_attackPhase != ZombieAttackPhase.None)
+                CancelActiveAttack(isShove);
+
             CurrentHealth -= damage;
-            _staggerTimer = 0.18f;
+            _staggerTimer = interruptedAttack ? (isShove ? 0.42f : 0.25f) : (isShove ? 0.30f : 0.18f);
             _hitFlashTimer = 0.095f;
             _hpBarVisibleTimer = 3.2f;
             if (_sr != null) _sr.color = new Color(1.0f, 0.45f, 0.40f, 1f);

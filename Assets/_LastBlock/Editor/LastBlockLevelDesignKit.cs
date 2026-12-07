@@ -283,10 +283,20 @@ namespace LastBlock.Editor
             var template = city != null ? city.FindAuthoredTemplate() : null;
             if (template == null) return;
 
+            CleanMissingScriptsInHierarchy(template);
+            RebindPersistentAssetSpritesInHierarchy(template);
+            UnblockWindowPortalsInTemplate(template);
+
             Directory.CreateDirectory("Assets/_LastBlock/Prefabs");
+            // Remove stale .prefab body (preserving .prefab.meta GUID) so Unity writes fresh YAML without orphaned missing-script entries
+            if (File.Exists(AuthoredMapBackupPrefabPath))
+                File.Delete(AuthoredMapBackupPrefabPath);
             PrefabUtility.SaveAsPrefabAsset(template.gameObject, AuthoredMapBackupPrefabPath);
+
             EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
             EditorSceneManager.SaveOpenScenes();
+            if (File.Exists(MainScenePath))
+                File.Copy(MainScenePath, "Assets/Scenes/SampleScene.unity", overwrite: true);
             AssetDatabase.SaveAssets();
         }
 
@@ -434,7 +444,7 @@ namespace LastBlock.Editor
                 ("LD_Prop_PineTree", 6.5f, 12.5f, propsFolder),
                 ("LD_Prop_PineTree", 6.5f, 16.5f, propsFolder),
                 ("LD_Prop_PineTree", 18.5f, 12.5f, propsFolder),
-                ("LD_Prop_PineTree", 18.5f, 14.5f, propsFolder),
+                ("LD_Prop_PineTree", 19.5f, 14.5f, propsFolder),
                 ("LD_Prop_PineTree", 18.5f, 16.5f, propsFolder),
                 ("LD_Prop_ScrapPile", 26.5f, 43.5f, propsFolder),
                 ("LD_Prop_ScrapPile", 43.5f, 20.5f, propsFolder),
@@ -515,9 +525,293 @@ namespace LastBlock.Editor
             var all = root.GetComponentsInChildren<Transform>(true);
             for (int i = 0; i < all.Length; i++)
             {
-                if (all[i] != null)
-                    GameObjectUtility.RemoveMonoBehavioursWithMissingScript(all[i].gameObject);
+                var tr = all[i];
+                if (tr == null) continue;
+                GameObjectUtility.RemoveMonoBehavioursWithMissingScript(tr.gameObject);
+
+                // Strip accidental SpikeTrapWorldObject components inherited when WorldInteractables.cs was split
+                var staleTrap = tr.GetComponent<SpikeTrapWorldObject>();
+                if (staleTrap != null && !tr.name.Contains("SpikeTrap"))
+                {
+                    Object.DestroyImmediate(staleTrap);
+                }
+
+                // Rebind any scene-embedded MonoScript references to their persistent .cs MonoScript assets on disk
+                var behaviours = tr.GetComponents<MonoBehaviour>();
+                for (int b = 0; b < behaviours.Length; b++)
+                {
+                    var mb = behaviours[b];
+                    if (mb == null) continue;
+                    var ms = MonoScript.FromMonoBehaviour(mb);
+                    if (ms != null && AssetDatabase.Contains(ms)) continue;
+
+                    string className = mb.GetType().Name;
+                    string[] guids = AssetDatabase.FindAssets($"{className} t:MonoScript", new[] { "Assets/_LastBlock" });
+                    for (int g = 0; g < guids.Length; g++)
+                    {
+                        var diskScript = AssetDatabase.LoadAssetAtPath<MonoScript>(AssetDatabase.GUIDToAssetPath(guids[g]));
+                        if (diskScript != null && diskScript.GetClass() == mb.GetType())
+                        {
+                            var so = new SerializedObject(mb);
+                            var prop = so.FindProperty("m_Script");
+                            if (prop != null)
+                            {
+                                prop.objectReferenceValue = diskScript;
+                                so.ApplyModifiedPropertiesWithoutUndo();
+                            }
+                            break;
+                        }
+                    }
+                }
             }
+        }
+
+        /// <summary>
+        /// Ensures every SpriteRenderer inside the authored sector references an imported Sprite asset on disk
+        /// rather than a transient in-memory Sprite.Create object, preventing null sprites in Sector7D_AuthoredMap.prefab.
+        /// </summary>
+        public static int RebindPersistentAssetSpritesInHierarchy(Transform root)
+        {
+            int rebound = 0;
+            var renderers = root.GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var sr = renderers[i];
+                if (sr == null) continue;
+
+                if (sr.sprite != null && AssetDatabase.Contains(sr.sprite))
+                    continue;
+
+                Sprite diskSprite = null;
+                if (sr.sprite != null)
+                {
+                    if (sr.sprite.texture != null)
+                    {
+                        string texPath = AssetDatabase.GetAssetPath(sr.sprite.texture);
+                        if (!string.IsNullOrEmpty(texPath))
+                            diskSprite = AssetDatabase.LoadAssetAtPath<Sprite>(texPath);
+                    }
+                    if (diskSprite == null && !string.IsNullOrEmpty(sr.sprite.name))
+                    {
+                        diskSprite = AssetDatabase.LoadAssetAtPath<Sprite>($"Assets/Resources/Sprites/{sr.sprite.name}.png");
+                    }
+                }
+
+                if (diskSprite == null)
+                {
+                    string inferredKey = InferSpriteKeyForObject(sr.gameObject);
+                    if (!string.IsNullOrEmpty(inferredKey))
+                        diskSprite = AssetDatabase.LoadAssetAtPath<Sprite>($"Assets/Resources/Sprites/{inferredKey}.png");
+                }
+
+                if (diskSprite != null)
+                {
+                    sr.sprite = diskSprite;
+                    EditorUtility.SetDirty(sr);
+                    rebound++;
+                }
+            }
+            return rebound;
+        }
+
+        private static string InferSpriteKeyForObject(GameObject go)
+        {
+            string n = go.name;
+            if (n == "ContactShadow") return "Entities/fx_shadow_soft";
+            if (n.Contains("Halo")) return "Entities/fx_light_halo";
+            if (n == "BarricadeOverlay")
+            {
+                var parentPortal = go.transform.parent != null ? go.transform.parent.GetComponent<DoorAndWindowInteractable>() : null;
+                if (parentPortal != null && parentPortal.BarricadeTier > 0)
+                    return $"World/barricade_{Mathf.Clamp(parentPortal.BarricadeTier, 1, 3)}";
+                return string.Empty;
+            }
+
+            var portal = go.GetComponent<DoorAndWindowInteractable>();
+            if (portal != null)
+            {
+                if (portal.IsWindow)
+                    return portal.IsGlassBroken ? "World/window_broken" : "World/window_intact";
+                return portal.IsOpen ? "World/door_open" : "World/door_closed";
+            }
+
+            if (n.Contains("PineTree")) return "World/prop_tree_pine";
+            if (n.Contains("Bush")) return "World/prop_bush";
+            if (n.Contains("Streetlamp") || go.GetComponent<StreetLampMarker>() != null) return "World/prop_streetlamp";
+            if (n.Contains("Bed") || go.GetComponent<BedRestInteractable>() != null) return "World/prop_bed";
+            if (n.Contains("Pickup")) return "World/car_pickup_olive";
+            if (n.Contains("Sedan") || n.Contains("Car")) return "World/car_sedan_rust";
+            if (n.Contains("Sandbags")) return "World/prop_sandbags";
+            if (n.Contains("Barrel") && !n.Contains("Rain")) return "World/prop_barrel_rust";
+            if (n.Contains("Table")) return "World/prop_table_wood";
+            if (n.Contains("Chair")) return "World/prop_chair";
+            if (n.Contains("Scrap")) return "World/prop_scrap_pile";
+            if (n.Contains("Rug")) return "World/decal_rug";
+            if (n.Contains("Trash")) return "World/decal_trash";
+            if (n.Contains("Blood")) return "Entities/decal_blood_1";
+
+            var hazard = go.GetComponent<SurfaceHazardMarker>();
+            if (hazard != null)
+                return hazard.HazardSurface == SurfaceType.BrokenGlass ? "Tiles/tile_broken_glass" : "Tiles/tile_puddle";
+
+            var station = go.GetComponent<WorldStation>();
+            if (station != null)
+            {
+                return station.Kind switch
+                {
+                    StationKind.PortableGenerator => "World/prop_generator",
+                    StationKind.WaterSink => "World/prop_sink",
+                    StationKind.RainBarrel => "World/prop_rain_barrel",
+                    StationKind.Campfire => station.IsActive ? "World/prop_campfire_on" : "World/prop_campfire_off",
+                    _ => "World/prop_crate"
+                };
+            }
+
+            var cont = go.GetComponent<WorldContainer>();
+            if (cont != null)
+            {
+                if (cont.IsRefrigerated || n.Contains("Fridge")) return "World/prop_fridge";
+                if (n.Contains("Med") || n.Contains("Safe")) return "World/prop_med_cabinet";
+                if (n.Contains("Corpse")) return "World/prop_corpse";
+                if (n.Contains("Shelf")) return "World/prop_shelf";
+                return "World/prop_crate";
+            }
+
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// Nudges any blocking prop/furniture placed directly on an indoor or outdoor window landing tile
+        /// one cell into an adjacent free floor/ground tile so players can vault through every window.
+        /// </summary>
+        public static int UnblockWindowPortalsInTemplate(Transform template)
+        {
+            Tilemap wallsMap = null;
+            Tilemap floorMap = null;
+            var maps = template.GetComponentsInChildren<Tilemap>(true);
+            for (int i = 0; i < maps.Length; i++)
+            {
+                if (maps[i].name == "WallsTilemap") wallsMap = maps[i];
+                else if (maps[i].name == "FloorTilemap") floorMap = maps[i];
+            }
+            if (wallsMap == null) return 0;
+
+            var occupied = new System.Collections.Generic.HashSet<Vector2Int>();
+            var blockersByCell = new System.Collections.Generic.Dictionary<Vector2Int, Transform>();
+
+            var allTransforms = template.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                var tr = allTransforms[i];
+                if (tr == null || tr == template || tr.parent == template) continue;
+                if (tr.parent != null && tr.parent.parent != template) continue;
+                if (tr.GetComponent<Tilemap>() != null || tr.GetComponent<BuildingZone>() != null) continue;
+
+                var cell = new Vector2Int(Mathf.FloorToInt(tr.position.x), Mathf.FloorToInt(tr.position.y));
+                bool isPortal = tr.GetComponent<DoorAndWindowInteractable>() != null;
+                var col = tr.GetComponent<Collider2D>();
+                bool blocksTile = !isPortal && ((col != null && !col.isTrigger) ||
+                                                tr.GetComponent<WorldContainer>() != null ||
+                                                tr.GetComponent<WorldStation>() != null ||
+                                                tr.GetComponent<BedRestInteractable>() != null);
+
+                if (isPortal || blocksTile)
+                    occupied.Add(cell);
+                if (blocksTile && !blockersByCell.ContainsKey(cell))
+                    blockersByCell[cell] = tr;
+            }
+
+            int nudged = 0;
+            var portals = template.GetComponentsInChildren<DoorAndWindowInteractable>(true);
+            Vector2Int[] searchOffsets =
+            {
+                new Vector2Int(1, 0), new Vector2Int(-1, 0), new Vector2Int(0, 1), new Vector2Int(0, -1),
+                new Vector2Int(1, 1), new Vector2Int(-1, 1), new Vector2Int(1, -1), new Vector2Int(-1, -1),
+                new Vector2Int(2, 0), new Vector2Int(-2, 0), new Vector2Int(0, 2), new Vector2Int(0, -2)
+            };
+
+            for (int i = 0; i < portals.Length; i++)
+            {
+                var p = portals[i];
+                if (p == null || !p.IsWindow) continue;
+
+                int wx = Mathf.FloorToInt(p.transform.position.x);
+                int wy = Mathf.FloorToInt(p.transform.position.y);
+                bool verticalWall = wallsMap.HasTile(new Vector3Int(wx, wy + 1, 0)) || wallsMap.HasTile(new Vector3Int(wx, wy - 1, 0));
+
+                Vector2Int[] landings = verticalWall
+                    ? new[] { new Vector2Int(wx - 1, wy), new Vector2Int(wx + 1, wy) }
+                    : new[] { new Vector2Int(wx, wy - 1), new Vector2Int(wx, wy + 1) };
+
+                // If an interior partition wall forms a T-junction right behind this window, slide the window 1 cell along the wall
+                if (wallsMap.HasTile(new Vector3Int(landings[0].x, landings[0].y, 0)) ||
+                    wallsMap.HasTile(new Vector3Int(landings[1].x, landings[1].y, 0)))
+                {
+                    int[] slideSteps = { 1, -1, 2, -2 };
+                    for (int s = 0; s < slideSteps.Length; s++)
+                    {
+                        int nwx = verticalWall ? wx : wx + slideSteps[s];
+                        int nwy = verticalWall ? wy + slideSteps[s] : wy;
+                        var nCell = new Vector2Int(nwx, nwy);
+                        if (occupied.Contains(nCell) || !wallsMap.HasTile(new Vector3Int(nwx, nwy, 0)))
+                            continue;
+
+                        Vector2Int l0 = verticalWall ? new Vector2Int(nwx - 1, nwy) : new Vector2Int(nwx, nwy - 1);
+                        Vector2Int l1 = verticalWall ? new Vector2Int(nwx + 1, nwy) : new Vector2Int(nwx, nwy + 1);
+                        if (wallsMap.HasTile(new Vector3Int(l0.x, l0.y, 0)) || wallsMap.HasTile(new Vector3Int(l1.x, l1.y, 0)))
+                            continue;
+
+                        var winTile = wallsMap.GetTile(new Vector3Int(nwx, nwy, 0));
+                        wallsMap.SetTile(new Vector3Int(wx, wy, 0), winTile);
+                        wallsMap.SetTile(new Vector3Int(nwx, nwy, 0), null);
+                        occupied.Remove(new Vector2Int(wx, wy));
+                        occupied.Add(nCell);
+                        p.transform.position = new Vector3(nwx + 0.5f, nwy + 0.5f, 0f);
+                        EditorUtility.SetDirty(p.transform);
+                        wx = nwx;
+                        wy = nwy;
+                        landings = new[] { l0, l1 };
+                        nudged++;
+                        break;
+                    }
+                }
+
+                // Reserve both window landing tiles so another prop never moves onto them
+                occupied.Add(landings[0]);
+                occupied.Add(landings[1]);
+
+                for (int side = 0; side < landings.Length; side++)
+                {
+                    Vector2Int land = landings[side];
+                    if (!blockersByCell.TryGetValue(land, out var blocker) || blocker == null)
+                        continue;
+
+                    bool wasIndoor = floorMap != null && floorMap.HasTile(new Vector3Int(land.x, land.y, 0));
+                    for (int k = 0; k < searchOffsets.Length; k++)
+                    {
+                        Vector2Int cand = land + searchOffsets[k];
+                        if (occupied.Contains(cand)) continue;
+                        if (wallsMap.HasTile(new Vector3Int(cand.x, cand.y, 0))) continue;
+                        bool candIndoor = floorMap != null && floorMap.HasTile(new Vector3Int(cand.x, cand.y, 0));
+                        if (candIndoor != wasIndoor) continue;
+
+                        blockersByCell.Remove(land);
+                        blocker.position = new Vector3(cand.x + 0.5f, cand.y + 0.5f, 0f);
+                        EditorUtility.SetDirty(blocker);
+                        occupied.Add(cand);
+                        blockersByCell[cand] = blocker;
+                        nudged++;
+                        break;
+                    }
+                }
+            }
+            return nudged;
+        }
+
+        public static void BatchRepairSceneAndBackupPrefab()
+        {
+            EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
+            SaveAuthoredMapBackup();
         }
 
         private static int RepairMisplacedWallAndFloorTiles(Transform template)

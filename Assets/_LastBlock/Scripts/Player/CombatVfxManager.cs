@@ -82,6 +82,46 @@ namespace LastBlock.Player
             });
         }
 
+        public static void SpawnGuardDeflectVfx(Vector2 playerPos, Vector2 towardAttacker)
+        {
+            var mgr = EnsureInstance();
+            if (towardAttacker.sqrMagnitude < 0.001f) towardAttacker = Vector2.right;
+            towardAttacker.Normalize();
+
+            SpawnMeleeSlash(playerPos + towardAttacker * 0.12f, towardAttacker, 0.82f, new Color(0.96f, 0.84f, 0.42f, 0.85f), true);
+
+            Vector2 impactPos = playerPos + towardAttacker * 0.36f;
+            float baseAng = Mathf.Atan2(towardAttacker.y, towardAttacker.x) * Mathf.Rad2Deg;
+            for (int i = 0; i < 3; i++)
+            {
+                var go = new GameObject("GuardSparkVFX");
+                CityGenerator.ParentToRuntimeRoot(go);
+                go.transform.position = new Vector3(impactPos.x, impactPos.y, 0f);
+                float a = (baseAng + Random.Range(-70f, 70f)) * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = SpriteRegistry.GetSprite("Entities/fx_spark", new Vector2(0.5f, 0.5f), 36f);
+                sr.sortingLayerName = GameConstants.SortProjectiles;
+                sr.sortingOrder = 32;
+                Color col = i == 0 ? Color.white : new Color(0.98f, 0.80f, 0.34f, 0.95f);
+                sr.color = col;
+
+                mgr._active.Add(new TransientVfx
+                {
+                    Tr = go.transform,
+                    Sr = sr,
+                    Velocity = dir * Random.Range(2.0f, 4.5f),
+                    AngularVelocity = Random.Range(-280f, 280f),
+                    Damping = 10f,
+                    Lifetime = Random.Range(0.08f, 0.14f),
+                    StartScale = Vector3.one * 0.75f,
+                    EndScale = Vector3.one * 0.15f,
+                    StartColor = col
+                });
+            }
+        }
+
         public static void SpawnShellCasing(Vector2 weaponPos, Vector2 aimDir, bool isShotgunShell)
         {
             var mgr = EnsureInstance();

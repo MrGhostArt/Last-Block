@@ -21,10 +21,22 @@ namespace LastBlock.Player
             AnatomicalHealthSystem health,
             InventorySystem inventory,
             List<MoodleEntry> output,
-            bool isCarryingGenerator = false)
+            bool isCarryingGenerator = false,
+            bool isGrabbedByZombie = false)
         {
             output.Clear();
             if (health == null) return;
+
+            if (isGrabbedByZombie)
+            {
+                output.Add(new MoodleEntry
+                {
+                    Code = "GRAB",
+                    TitleUk = "ЗАХВАТ ЗОМБІ",
+                    DetailUk = "Вас схопили за одяг! Натисніть [V], щоб відштовхнути.",
+                    Severity = MoodleSeverity.Red
+                });
+            }
 
             if (isCarryingGenerator)
             {

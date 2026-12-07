@@ -162,6 +162,16 @@ namespace LastBlock.Tests
         }
 
         [Test]
+        public void DirectionalAnatomy_ClassifiesFrontFlankAndRearHitSectors()
+        {
+            Vector2 aimEast = Vector2.right;
+            Assert.AreEqual(HitSector.Front, AnatomicalHealthSystem.ClassifyIncomingHitSector(aimEast, new Vector2(1f, 0.3f)));
+            Assert.AreEqual(HitSector.LeftFlank, AnatomicalHealthSystem.ClassifyIncomingHitSector(aimEast, Vector2.up));
+            Assert.AreEqual(HitSector.RightFlank, AnatomicalHealthSystem.ClassifyIncomingHitSector(aimEast, Vector2.down));
+            Assert.AreEqual(HitSector.Rear, AnatomicalHealthSystem.ClassifyIncomingHitSector(aimEast, new Vector2(-1f, 0.1f)));
+        }
+
+        [Test]
         public void GeneratorCarryAndLootRebalance_ShowCarryMoodleAndCapSectorHeavyWeapons()
         {
             if (!CanInstantiateUnityGameObjects())
@@ -326,12 +336,12 @@ namespace LastBlock.Tests
                 Assert.Ignore("Skipping GameObject test in standalone .NET test runner; run via Unity Test Runner.");
 
             var grid = new WorldGrid(30, 30);
-            // Place wall at (15, 10) blocking sight along +X from (10.5, 10.5) to (18.5, 10.5)
-            grid.GetCell(15, 10).IsWall = true;
-            grid.GetCell(15, 10).BlocksVision = true;
+            // Place wall at (5, 2) blocking sight along +X from (2.5, 2.5) to (7.5, 2.5)
+            grid.GetCell(5, 2).IsWall = true;
+            grid.GetCell(5, 2).BlocksVision = true;
 
             var viewerGo = new GameObject("Viewer");
-            viewerGo.transform.position = new Vector3(10.5f, 10.5f, 0f);
+            viewerGo.transform.position = new Vector3(2.5f, 2.5f, 0f);
 
             var fovGo = new GameObject("FoV");
             fovGo.AddComponent<MeshFilter>();
@@ -341,11 +351,11 @@ namespace LastBlock.Tests
             fov.SetVisionParameters(Vector2.right, 14f); // Aiming +X (East)
 
             // Point directly ahead before wall -> visible
-            Assert.IsTrue(fov.IsWorldPointVisible(new Vector2(13.5f, 10.5f)));
+            Assert.IsTrue(fov.IsWorldPointVisible(new Vector2(4.0f, 2.5f)));
             // Point behind the wall -> hidden
-            Assert.IsFalse(fov.IsWorldPointVisible(new Vector2(18.5f, 10.5f)));
-            // Point behind player's back (-X, 5 tiles away) -> hidden in blind spot!
-            Assert.IsFalse(fov.IsWorldPointVisible(new Vector2(5.5f, 10.5f)));
+            Assert.IsFalse(fov.IsWorldPointVisible(new Vector2(7.5f, 2.5f)));
+            // Point behind player's back (-X) -> hidden in blind spot!
+            Assert.IsFalse(fov.IsWorldPointVisible(new Vector2(0.5f, 2.5f)));
 
             UnityEngine.Object.DestroyImmediate(fovGo);
             UnityEngine.Object.DestroyImmediate(viewerGo);
@@ -383,6 +393,124 @@ namespace LastBlock.Tests
             Assert.AreEqual(MoodleSeverity.Red, moodles[0].Severity, "Severe bleed must show Critical Red moodle.");
 
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void ZombieAttackCycle_RequiresWindUpCanBeDodgedOutsideConeAndInterruptedByShove()
+        {
+            if (!CanInstantiateUnityGameObjects())
+                Assert.Ignore("Skipping GameObject test in standalone .NET test runner; run via Unity Test Runner.");
+
+            var grid = new WorldGrid(20, 20);
+            var playerGo = new GameObject("TestPlayer");
+            var player = playerGo.AddComponent<PlayerController>();
+            player.EnsureComponentsForTest();
+            player.Health.ResetFullHealth();
+            playerGo.transform.position = new Vector3(5.90f, 5.00f, 0f);
+            player.SetAimDirection(Vector2.left);
+
+            var zombieGo = new GameObject("TestZombie");
+            var zombie = zombieGo.AddComponent<ZombieAI>();
+            zombie.Initialize(ZombieArchetype.Walker, grid, player, null);
+            zombieGo.transform.position = new Vector3(5.00f, 5.00f, 0f);
+
+            // 1. Entering attack range starts WindUp and inflicts ZERO 0-frame damage
+            zombie.BeginAttackWindUp(ZombieAttackKind.ClawSwipe);
+            Assert.AreEqual(ZombieAttackPhase.WindUp, zombie.AttackPhase);
+            Assert.AreEqual(0, player.Health.TotalActiveWoundCount);
+            Assert.AreEqual(100f, player.Health.CoreHealth, 0.01f);
+
+            // 2. Advance past 60% of wind-up (direction locks along +X), then player sidesteps 90 degrees north
+            zombie.SimulateAttackTick(0.22f);
+            playerGo.transform.position = new Vector3(5.00f, 5.92f, 0f);
+            zombie.SimulateAttackTick(0.20f); // Completes wind-up and executes lunge along +X
+
+            Assert.IsFalse(zombie.LastAttackConnected, "Sidestepping out of forward lunge cone must dodge the attack.");
+            Assert.AreEqual(0, player.Health.TotalActiveWoundCount);
+            Assert.AreEqual(100f, player.Health.CoreHealth, 0.01f);
+
+            // Finish lunge + recovery & cooldown
+            zombie.SimulateAttackTick(0.20f);
+            zombie.SimulateAttackTick(0.50f);
+
+            // 3. Quick-shove interrupts active wind-up before strike lands
+            var zombie2Go = new GameObject("TestZombieInterrupt");
+            var zombie2 = zombie2Go.AddComponent<ZombieAI>();
+            zombie2.Initialize(ZombieArchetype.Walker, grid, player, null);
+            zombie2Go.transform.position = new Vector3(5.00f, 5.00f, 0f);
+            playerGo.transform.position = new Vector3(5.85f, 5.00f, 0f);
+
+            zombie2.BeginAttackWindUp(ZombieAttackKind.BiteLunge);
+            Assert.AreEqual(ZombieAttackPhase.WindUp, zombie2.AttackPhase);
+            zombie2.TakeDamage(5f, Vector2.left * 6.5f, isGunshot: false, isShove: true);
+            Assert.AreEqual(ZombieAttackPhase.None, zombie2.AttackPhase, "Shoving zombie during wind-up must cancel its attack.");
+
+            UnityEngine.Object.DestroyImmediate(zombie2Go);
+            UnityEngine.Object.DestroyImmediate(zombieGo);
+            UnityEngine.Object.DestroyImmediate(playerGo);
+        }
+
+        [Test]
+        public void ZombieDamageRegistration_FrontalMeleeGuardBlocksBleedWhileRearBiteWoundsAndGrabs()
+        {
+            if (!CanInstantiateUnityGameObjects())
+                Assert.Ignore("Skipping GameObject test in standalone .NET test runner; run via Unity Test Runner.");
+
+            var playerGo = new GameObject("TestDefender");
+            var player = playerGo.AddComponent<PlayerController>();
+            player.EnsureComponentsForTest();
+            player.Health.ResetFullHealth();
+            player.Inventory.ClearInventory();
+            player.Inventory.TryAddItem(ItemInstance.Create("axe", 1));
+            player.Inventory.SelectHotbarSlot(0);
+            playerGo.transform.position = new Vector3(10f, 10f, 0f);
+            player.SetAimDirection(Vector2.right); // Facing East (+X)
+
+            // 1. Frontal ClawSwipe from East (+X) while holding axe & full stamina -> Glancing Block (no bleed!)
+            var frontOutcome = player.ReceiveZombieAttack(
+                new Vector2(10.85f, 10f),
+                14f,
+                ZombieAttackKind.ClawSwipe,
+                ZombieArchetype.Walker,
+                deterministicRoll: 0.25f);
+
+            Assert.AreEqual(ZombieHitOutcome.GlancingBlock, frontOutcome);
+            Assert.AreEqual(0, player.Health.TotalActiveWoundCount, "Glancing guard block must not open a bleeding wound.");
+            Assert.AreEqual(0f, player.Health.TotalBleedRateMlPerSec, 0.001f);
+            Assert.Less(player.Health.Stamina, 100f, "Blocking an attack must consume stamina.");
+
+            // 2. Crowd hit separation: immediate second zombie hit during grace window is ignored for wound stacking
+            var crowdSpamOutcome = player.ReceiveZombieAttack(
+                new Vector2(9.15f, 10f),
+                14f,
+                ZombieAttackKind.ClawSwipe,
+                ZombieArchetype.Walker,
+                deterministicRoll: 0.10f);
+            Assert.AreEqual(ZombieHitOutcome.IgnoredGrace, crowdSpamOutcome);
+            Assert.AreEqual(0, player.Health.TotalActiveWoundCount);
+
+            // 3. Expire post-hit grace, then strike from Rear (-X blind spot) with BiteLunge -> FullWound + Grab slow!
+            player.TickCombatTimers(0.50f);
+            var rearBiteOutcome = player.ReceiveZombieAttack(
+                new Vector2(9.15f, 10f),
+                16f,
+                ZombieAttackKind.BiteLunge,
+                ZombieArchetype.Sprinter,
+                deterministicRoll: 0.20f);
+
+            Assert.AreEqual(ZombieHitOutcome.FullWound, rearBiteOutcome);
+            Assert.AreEqual(1, player.Health.TotalActiveWoundCount);
+            Assert.Greater(player.Health.TotalBleedRateMlPerSec, 2f);
+            Assert.IsTrue(player.IsGrabbedByZombie, "Unblocked BiteLunge must briefly grab and slow the player.");
+
+            var moodles = new List<MoodleEntry>();
+            MoodleSystem.EvaluateMoodles(player.Health, player.Inventory, moodles, false, player.IsGrabbedByZombie);
+            Assert.IsTrue(moodles.Exists(m => m.Code == "GRAB" && m.Severity == MoodleSeverity.Red));
+
+            player.BreakZombieGrab();
+            Assert.IsFalse(player.IsGrabbedByZombie);
+
+            UnityEngine.Object.DestroyImmediate(playerGo);
         }
     }
 }

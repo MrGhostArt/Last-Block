@@ -422,6 +422,91 @@ namespace LastBlock.Player
             return BodyZone.RightLeg;
         }
 
+        /// <summary>
+        /// Classifies incoming strike direction relative to player's facing/aim cone (Front, LeftFlank, RightFlank, Rear).
+        /// </summary>
+        public static HitSector ClassifyIncomingHitSector(Vector2 playerAimDir, Vector2 incomingFromAttackerDir)
+        {
+            if (playerAimDir.sqrMagnitude < 0.0001f) playerAimDir = Vector2.right;
+            if (incomingFromAttackerDir.sqrMagnitude < 0.0001f) return HitSector.Front;
+
+            Vector2 aim = playerAimDir.normalized;
+            Vector2 inc = incomingFromAttackerDir.normalized;
+            float angle = Vector2.Angle(aim, inc);
+
+            if (angle <= 62f)
+                return HitSector.Front;
+            if (angle > 122f)
+                return HitSector.Rear;
+
+            float cross = aim.x * inc.y - aim.y * inc.x;
+            return cross >= 0f ? HitSector.LeftFlank : HitSector.RightFlank;
+        }
+
+        /// <summary>
+        /// Selects anatomical target zone based on attack angle: frontal hits strike guarding forearms/chest,
+        /// flank hits favour the exposed side limb, and rear blind-spot attacks target neck/head and upper back.
+        /// </summary>
+        public BodyZone PickDirectionalCombatZone(HitSector sector, System.Random rng = null)
+        {
+            int roll = rng != null ? rng.Next(100) : UnityEngine.Random.Range(0, 100);
+            switch (sector)
+            {
+                case HitSector.Front:
+                    if (roll < 36) return BodyZone.LeftArm;
+                    if (roll < 70) return BodyZone.RightArm;
+                    if (roll < 93) return BodyZone.Torso;
+                    if (roll < 96) return BodyZone.LeftLeg;
+                    if (roll < 98) return BodyZone.RightLeg;
+                    return BodyZone.Head;
+
+                case HitSector.LeftFlank:
+                    if (roll < 36) return BodyZone.LeftArm;
+                    if (roll < 67) return BodyZone.Torso;
+                    if (roll < 91) return BodyZone.LeftLeg;
+                    return BodyZone.Head;
+
+                case HitSector.RightFlank:
+                    if (roll < 36) return BodyZone.RightArm;
+                    if (roll < 67) return BodyZone.Torso;
+                    if (roll < 91) return BodyZone.RightLeg;
+                    return BodyZone.Head;
+
+                case HitSector.Rear:
+                    if (roll < 35) return BodyZone.Head;
+                    if (roll < 78) return BodyZone.Torso;
+                    if (roll < 84) return BodyZone.LeftArm;
+                    if (roll < 90) return BodyZone.RightArm;
+                    if (roll < 95) return BodyZone.LeftLeg;
+                    return BodyZone.RightLeg;
+
+                default:
+                    return PickRandomCombatZone(rng);
+            }
+        }
+
+        /// <summary>
+        /// Registers a deflected frontal glancing blow onto the guarding forearm: blunt bruising & slight shock,
+        /// without opening a bleeding WoundInstance.
+        /// </summary>
+        public void ApplyGlancingBlockDamage(BodyZone guardZone, float rawDamage)
+        {
+            if (IsDead) return;
+            EnsureZones();
+
+            var status = _zones[guardZone];
+            float bruiseDmg = Mathf.Max(1f, rawDamage * 0.30f);
+            status.ZoneHealth = Mathf.Max(0f, status.ZoneHealth - bruiseDmg);
+            CoreHealth = Mathf.Max(0f, CoreHealth - rawDamage * 0.10f);
+            Pain = Mathf.Min(100f, Pain + 3.5f);
+
+            var (day, hour) = GetCurrentClock();
+            LogMedical(guardZone, $"Ковзний удар у блок (-{bruiseDmg:F0} од., без кровотечі).", day, hour, false);
+
+            CheckDeathConditions();
+            GameEvents.RaiseHealthChanged();
+        }
+
         // --- MEDICAL TREATMENTS ---
 
         public bool DisinfectZone(BodyZone zone)

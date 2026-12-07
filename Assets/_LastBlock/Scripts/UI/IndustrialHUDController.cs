@@ -169,7 +169,7 @@ namespace LastBlock.UI
                 }
             }
 
-            MoodleSystem.EvaluateMoodles(player.Health, player.Inventory, _moodles, player.IsCarryingGenerator);
+            MoodleSystem.EvaluateMoodles(player.Health, player.Inventory, _moodles, player.IsCarryingGenerator, player.IsGrabbedByZombie);
 
             _minimapRefreshTimer -= udt;
             if (_minimapRefreshTimer <= 0f && gm.City?.GridData != null)

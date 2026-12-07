@@ -296,12 +296,19 @@ namespace LastBlock.Player
         }
 
         /// <summary>
-        /// Tactical chokepoint shove [V]: pushes zombies out of narrow 1-tile doorways!
+        /// Tactical chokepoint shove [V]: pushes zombies out of narrow 1-tile doorways, interrupts wind-ups, and breaks grabs!
         /// </summary>
         public void TryQuickShove()
         {
             if (_shoveCooldown > 0f || _player == null || _player.Health.IsDead) return;
-            if (!_player.Health.ConsumeStamina(12f)) return;
+
+            bool breakingGrab = _player.IsGrabbedByZombie;
+            if (!breakingGrab && !_player.Health.ConsumeStamina(12f)) return;
+            if (breakingGrab)
+            {
+                _player.Health.ConsumeStamina(Mathf.Min(8f, _player.Health.Stamina));
+                _player.BreakZombieGrab();
+            }
 
             _shoveCooldown = 0.85f;
             if (AudioManager.Instance != null)
@@ -317,7 +324,7 @@ namespace LastBlock.Player
                 var z = hits[i].GetComponent<ZombieAI>();
                 if (z != null && !z.IsDead)
                 {
-                    z.TakeDamage(5f, aim * 6.8f, false);
+                    z.TakeDamage(5f, aim * 6.8f, false, isShove: true);
                 }
             }
             if (AcousticSystem.Instance != null)

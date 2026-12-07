@@ -62,7 +62,14 @@ namespace LastBlock.Player
         private bool _crouchToggled;
         private float _stridePhase;
         private float _bodyImpulseOffset;
+        private Vector2 _knockbackVelocity;
+        private float _postHitGraceTimer;
+        private float _grabSlowTimer;
+        private float _blockToastCooldown;
         private readonly HashSet<int> _discoveredBuildings = new HashSet<int>();
+
+        public bool IsGrabbedByZombie => _grabSlowTimer > 0.01f;
+        public float PostHitGraceRemaining => _postHitGraceTimer;
 
         public void Initialize(CityGenerator city, FieldOfView2D fov)
         {
@@ -160,6 +167,10 @@ namespace LastBlock.Player
             _discoveredBuildings.Clear();
             _discoveredBuildings.Add(0); // Starter Cabin already known
             _bodyImpulseOffset = 0f;
+            _knockbackVelocity = Vector2.zero;
+            _postHitGraceTimer = 0f;
+            _grabSlowTimer = 0f;
+            _blockToastCooldown = 0f;
 
             Health.ResetFullHealth();
             Inventory.PopulateStarterLoadout();
@@ -195,6 +206,7 @@ namespace LastBlock.Player
             float dt = Time.deltaTime;
             if (_decoyCooldown > 0f) _decoyCooldown -= dt;
             if (_handsFullToastCooldown > 0f) _handsFullToastCooldown -= dt;
+            TickCombatTimers(dt);
             var gm = GameManager.Instance;
             WeatherType weather = gm != null ? gm.CurrentWeather : WeatherType.Overcast;
             Health.SimulateTick(dt, IsMoving, CurrentStance, IsIndoors, IsNearHeatSource, weather);
@@ -218,9 +230,11 @@ namespace LastBlock.Player
             float bioMult = Health.MovementSpeedMultiplier;
             float weightMult = Inventory != null ? Inventory.WeightSpeedMultiplier : 1.0f;
             float carryMult = IsCarryingGenerator ? 0.62f : 1.0f;
-            float finalSpeed = BaseWalkSpeed * stanceMult * bioMult * weightMult * carryMult;
+            float grabMult = IsGrabbedByZombie ? 0.45f : 1.0f;
+            float finalSpeed = BaseWalkSpeed * stanceMult * bioMult * weightMult * carryMult * grabMult;
 
-            _rb.linearVelocity = _moveInput * finalSpeed;
+            _rb.linearVelocity = _moveInput * finalSpeed + _knockbackVelocity;
+            _knockbackVelocity = Vector2.MoveTowards(_knockbackVelocity, Vector2.zero, Time.fixedDeltaTime * 15.5f);
             IsMoving = _moveInput.sqrMagnitude > 0.01f;
 
             Vector2 curPos = _rb.position;
@@ -267,7 +281,7 @@ namespace LastBlock.Player
             if (GameInput.GetActionDown(GameActionKey.Crouch))
                 _crouchToggled = !_crouchToggled;
 
-            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint && !IsCarryingGenerator)
+            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint && !IsCarryingGenerator && !IsGrabbedByZombie)
             {
                 _crouchToggled = false;
                 CurrentStance = MoveStance.Sprint;
@@ -1088,6 +1102,175 @@ namespace LastBlock.Player
                         : "Entities/player_rifle";
             }
             _sr.sprite = SpriteRegistry.GetSprite(spriteKey);
+        }
+
+        public void SetAimDirection(Vector2 dir)
+        {
+            if (dir.sqrMagnitude > 0.0001f)
+                AimDirection = dir.normalized;
+        }
+
+        public void EnsureComponentsForTest()
+        {
+            Telemetry = gameObject.GetOrAddComponent<PlayerTelemetryProfile>();
+            Health = gameObject.GetOrAddComponent<AnatomicalHealthSystem>();
+            Inventory = gameObject.GetOrAddComponent<InventorySystem>();
+            Combat = gameObject.GetOrAddComponent<PlayerCombat>();
+        }
+
+        public void TickCombatTimers(float dt)
+        {
+            if (_postHitGraceTimer > 0f) _postHitGraceTimer = Mathf.Max(0f, _postHitGraceTimer - dt);
+            if (_grabSlowTimer > 0f) _grabSlowTimer = Mathf.Max(0f, _grabSlowTimer - dt);
+            if (_blockToastCooldown > 0f) _blockToastCooldown = Mathf.Max(0f, _blockToastCooldown - dt);
+        }
+
+        public void BreakZombieGrab()
+        {
+            _grabSlowTimer = 0f;
+        }
+
+        public void ApplyKnockbackImpulse(Vector2 impulseVelocity)
+        {
+            _knockbackVelocity = Vector2.ClampMagnitude(_knockbackVelocity + impulseVelocity, 5.2f);
+        }
+
+        /// <summary>
+        /// Directional zombie attack registration:
+        /// 1) Post-hit crowd grace window prevents multiple overlapping zombies from stacking wounds in one frame.
+        /// 2) Frontal strikes while stamina & hands are available can deflect into a Glancing Guard Block (stamina + bruise, no bleed).
+        /// 3) Unblocked hits target directional anatomy (Front -> forearms/chest, Flank -> exposed side limb, Rear -> neck/head/back)
+        ///    and BiteLunge briefly grabs/slows the survivor until broken with [V] or expiring.
+        /// </summary>
+        public ZombieHitOutcome ReceiveZombieAttack(
+            Vector2 attackerPos,
+            float rawDamage,
+            ZombieAttackKind attackKind,
+            ZombieArchetype archetype,
+            float? deterministicRoll = null)
+        {
+            if (Health == null || Health.IsDead)
+                return ZombieHitOutcome.IgnoredGrace;
+
+            Vector2 toPlayer = (Vector2)transform.position - attackerPos;
+            Vector2 pushAwayDir = toPlayer.sqrMagnitude > 0.0001f ? toPlayer.normalized : -AimDirection;
+            Vector2 incomingFromDir = -pushAwayDir;
+
+            // Crowd separation grace window prevents 3 clumped zombies from stacking 3 simultaneous bleeding wounds
+            if (_postHitGraceTimer > 0f)
+            {
+                ApplyKnockbackImpulse(pushAwayDir * 1.65f);
+                return ZombieHitOutcome.IgnoredGrace;
+            }
+
+            HitSector sector = AnatomicalHealthSystem.ClassifyIncomingHitSector(AimDirection, incomingFromDir);
+            float roll = deterministicRoll ?? Random.value;
+
+            bool handsFreeToGuard = !IsCarryingGenerator
+                                    && OpenWorldContainer == null
+                                    && !IsUiBlockingGameplay
+                                    && (Combat == null || !Combat.IsReloading)
+                                    && !IsGrabbedByZombie;
+
+            var equipped = Inventory?.GetActiveEquippedItem();
+            bool holdingMelee = equipped?.Definition != null
+                                && equipped.Definition.Category == ItemCategory.MeleeWeapon
+                                && !equipped.HasBrokenDurability();
+
+            float blockStaminaCost = holdingMelee ? 10f : 15f;
+            if (sector == HitSector.Front && handsFreeToGuard && Health.Stamina >= blockStaminaCost)
+            {
+                float blockChance;
+                if (attackKind == ZombieAttackKind.ClawSwipe)
+                {
+                    blockChance = holdingMelee
+                        ? (Health.Stamina >= 35f ? 1.0f : 0.82f)
+                        : (Health.Stamina >= 50f ? 0.72f : 0.55f);
+                }
+                else
+                {
+                    // Bite lunges are heavy telegraphed attacks: only partially parryable with an active melee weapon
+                    blockChance = (holdingMelee && Health.Stamina >= 25f) ? 0.42f : 0f;
+                }
+
+                if (roll < blockChance && Health.ConsumeStamina(blockStaminaCost))
+                {
+                    float sideCross = AimDirection.x * incomingFromDir.y - AimDirection.y * incomingFromDir.x;
+                    BodyZone guardArm = holdingMelee
+                        ? BodyZone.RightArm
+                        : (sideCross >= 0f ? BodyZone.LeftArm : BodyZone.RightArm);
+
+                    Health.ApplyGlancingBlockDamage(guardArm, rawDamage);
+
+                    if (holdingMelee && equipped.Definition.HasDurability)
+                    {
+                        equipped.Durability = Mathf.Max(0f, equipped.Durability - 0.85f);
+                        GameEvents.RaiseInventoryChanged();
+                    }
+
+                    _postHitGraceTimer = 0.36f;
+                    ApplyKnockbackImpulse(pushAwayDir * 3.1f);
+                    TriggerBodyImpulse(-0.12f);
+                    CombatVfxManager.SpawnGuardDeflectVfx(transform.position, incomingFromDir);
+                    AudioManager.Instance?.PlayAtPosition("melee_hit", (Vector2)transform.position + incomingFromDir * 0.35f, 0.58f, 14f, 0.82f);
+                    TopDownCameraFollow.Instance?.AddTrauma(0.14f);
+
+                    if (_blockToastCooldown <= 0f)
+                    {
+                        _blockToastCooldown = 1.5f;
+                        GameEvents.RaiseToast(
+                            holdingMelee
+                                ? "Удар відбито в блоці зброєю (-витривалість)"
+                                : "Ковзний удар прийнято в блок руками (-витривалість)",
+                            MoodleSeverity.Yellow);
+                    }
+                    return ZombieHitOutcome.GlancingBlock;
+                }
+            }
+
+            // Full anatomical wound registration
+            _postHitGraceTimer = 0.40f;
+            int zoneSeedRoll = Mathf.Clamp(Mathf.FloorToInt(roll * 99.9f), 0, 99);
+            BodyZone zone = Health.PickDirectionalCombatZone(sector, deterministicRoll.HasValue ? new System.Random(zoneSeedRoll + (int)sector * 31) : null);
+
+            float sectorMult = sector == HitSector.Rear ? 1.25f : (sector == HitSector.Front ? 0.95f : 1.08f);
+            float finalDamage = rawDamage * sectorMult;
+
+            WoundType wType;
+            if (attackKind == ZombieAttackKind.BiteLunge)
+            {
+                finalDamage *= 1.18f;
+                _grabSlowTimer = Mathf.Max(_grabSlowTimer, 0.68f);
+                if (sector == HitSector.Rear)
+                    wType = roll < 0.10f ? WoundType.Scratch : (roll < 0.50f ? WoundType.Laceration : WoundType.DeepWound);
+                else
+                    wType = roll < 0.16f ? WoundType.Scratch : (roll < 0.66f ? WoundType.Laceration : WoundType.DeepWound);
+            }
+            else
+            {
+                if (sector == HitSector.Rear)
+                    wType = roll < 0.16f ? WoundType.Scratch : (roll < 0.68f ? WoundType.Laceration : WoundType.DeepWound);
+                else if (sector == HitSector.Front)
+                    wType = roll < 0.64f ? WoundType.Scratch : (roll < 0.92f ? WoundType.Laceration : WoundType.DeepWound);
+                else
+                    wType = roll < 0.46f ? WoundType.Scratch : (roll < 0.84f ? WoundType.Laceration : WoundType.DeepWound);
+            }
+
+            bool canFracture = archetype == ZombieArchetype.ArmoredHazmat && (roll > 0.60f || attackKind == ZombieAttackKind.BiteLunge);
+            Health.ApplyAnatomicalDamage(zone, finalDamage, wType, canFracture);
+
+            ApplyKnockbackImpulse(pushAwayDir * (attackKind == ZombieAttackKind.BiteLunge ? 2.1f : 3.8f));
+            TriggerBodyImpulse(-0.18f);
+            CombatVfxManager.SpawnDirectionalBloodBurst(transform.position, pushAwayDir);
+            TopDownCameraFollow.Instance?.AddTrauma(sector == HitSector.Rear || attackKind == ZombieAttackKind.BiteLunge ? 0.46f : 0.34f);
+            GameManager.Instance?.PostProcessing?.TriggerShockPulse(sector == HitSector.Rear ? 0.80f : 0.62f);
+
+            if (sector == HitSector.Rear)
+                GameEvents.RaiseToast($"УДАР ЗІ СПИНИ ({zone.ToUkrainian()})!", MoodleSeverity.Red);
+            else if (attackKind == ZombieAttackKind.BiteLunge)
+                GameEvents.RaiseToast("Зомбі вчепився у вас! [V] Відштовхнути!", MoodleSeverity.Red);
+
+            return ZombieHitOutcome.FullWound;
         }
     }
 

@@ -343,7 +343,7 @@ namespace LastBlock.Editor
 
         private static void SyncYSortAll()
         {
-            var sorters = Object.FindObjectsByType<YSortRenderer>(FindObjectsSortMode.None);
+            var sorters = UnityObjectExtensions.FindAllObjects<YSortRenderer>();
             for (int i = 0; i < sorters.Length; i++)
                 sorters[i].UpdateSortOrder();
         }

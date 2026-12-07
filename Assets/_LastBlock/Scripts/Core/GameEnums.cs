@@ -90,6 +90,35 @@ namespace LastBlock.Core
         Dead = 7
     }
 
+    public enum HitSector
+    {
+        Front = 0,
+        LeftFlank = 1,
+        RightFlank = 2,
+        Rear = 3
+    }
+
+    public enum ZombieAttackPhase
+    {
+        None = 0,
+        WindUp = 1,
+        Lunge = 2,
+        Recovery = 3
+    }
+
+    public enum ZombieAttackKind
+    {
+        ClawSwipe = 0,
+        BiteLunge = 1
+    }
+
+    public enum ZombieHitOutcome
+    {
+        IgnoredGrace = 0,
+        GlancingBlock = 1,
+        FullWound = 2
+    }
+
     public enum WeatherType
     {
         Overcast = 0,

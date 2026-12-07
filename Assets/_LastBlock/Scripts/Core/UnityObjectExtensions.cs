@@ -20,5 +20,19 @@ namespace LastBlock.Core
         {
             return c.gameObject.GetOrAddComponent<T>();
         }
+
+        /// <summary>
+        /// Cross-version wrapper supporting both Unity 6.3 and Unity 6.4+ with zero CS0618 warnings.
+        /// </summary>
+        public static T[] FindAllObjects<T>() where T : Object
+        {
+#if UNITY_6000_4_OR_NEWER
+            return Object.FindObjectsByType<T>();
+#else
+#pragma warning disable CS0618
+            return Object.FindObjectsByType<T>(FindObjectsSortMode.None);
+#pragma warning restore CS0618
+#endif
+        }
     }
 }
