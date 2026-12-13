@@ -248,6 +248,8 @@ namespace LastBlock.Player
                 : new Color(0.88f, 0.94f, 1.0f, 0.88f);
             CombatVfxManager.SpawnMeleeSlash(origin, aim, range, arcTint, false);
             _player.TriggerBodyImpulse(0.16f);
+            if (!hasWeapon)
+                _player.TriggerUnarmedAttackVisual(0.28f);
 
             // Detect Zombies and Windows/Doors in 85 degree forward melee arc
             Collider2D[] hits = Physics2D.OverlapCircleAll(origin + aim * (range * 0.45f), range * 0.78f);
@@ -318,6 +320,7 @@ namespace LastBlock.Player
             Vector2 aim = _player.AimDirection;
             CombatVfxManager.SpawnMeleeSlash(origin, aim, 1.05f, new Color(0.95f, 0.78f, 0.45f, 0.75f), true);
             _player.TriggerBodyImpulse(0.14f);
+            _player.TriggerUnarmedAttackVisual(0.25f);
             Collider2D[] hits = Physics2D.OverlapCircleAll(origin + aim * 0.55f, 1.05f, 1 << GameConstants.LayerInfected);
             for (int i = 0; i < hits.Length; i++)
             {

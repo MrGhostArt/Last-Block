@@ -66,6 +66,7 @@ namespace LastBlock.Player
         private float _postHitGraceTimer;
         private float _grabSlowTimer;
         private float _blockToastCooldown;
+        private float _unarmedAttackVisualTimer;
         private readonly HashSet<int> _discoveredBuildings = new HashSet<int>();
 
         public bool IsGrabbedByZombie => _grabSlowTimer > 0.01f;
@@ -206,6 +207,12 @@ namespace LastBlock.Player
             float dt = Time.deltaTime;
             if (_decoyCooldown > 0f) _decoyCooldown -= dt;
             if (_handsFullToastCooldown > 0f) _handsFullToastCooldown -= dt;
+            if (_unarmedAttackVisualTimer > 0f)
+            {
+                _unarmedAttackVisualTimer -= dt;
+                if (_unarmedAttackVisualTimer <= 0f)
+                    UpdateEquippedSprite();
+            }
             TickCombatTimers(dt);
             var gm = GameManager.Instance;
             WeatherType weather = gm != null ? gm.CurrentWeather : WeatherType.Overcast;
@@ -1076,6 +1083,12 @@ namespace LastBlock.Player
             GameEvents.RaiseToast("Руки зайняті генератором! Натисніть [ПКМ] або [B], щоб кинути його й дістати зброю!", MoodleSeverity.Red);
         }
 
+        public void TriggerUnarmedAttackVisual(float duration = 0.28f)
+        {
+            _unarmedAttackVisualTimer = Mathf.Max(_unarmedAttackVisualTimer, duration);
+            UpdateEquippedSprite();
+        }
+
         public void UpdateEquippedSprite()
         {
             if (_sr == null) _sr = GetComponent<SpriteRenderer>();
@@ -1091,7 +1104,9 @@ namespace LastBlock.Player
             }
 
             var eq = Inventory?.GetActiveEquippedItem();
-            string spriteKey = "Entities/player_unarmed";
+            string spriteKey = _unarmedAttackVisualTimer > 0f
+                ? "Entities/player_unarmed_attack"
+                : "Entities/player_unarmed";
             if (eq?.Definition != null)
             {
                 if (eq.Definition.Category == ItemCategory.MeleeWeapon)

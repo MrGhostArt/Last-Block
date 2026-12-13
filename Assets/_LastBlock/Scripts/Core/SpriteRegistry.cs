@@ -54,10 +54,10 @@ namespace LastBlock.Core
 
             if (ppu <= 0f)
             {
-                ppu = isHiResEntity ? 42f : GameConstants.PixelsPerUnit;
+                ppu = GetDefaultPpu(relativePath, isHiResEntity);
             }
 
-            string cacheKey = $"{relativePath}_{pivot.x:F2}_{pivot.y:F2}_{ppu:F0}";
+            string cacheKey = $"{relativePath}_{pivot.x:F2}_{pivot.y:F2}_{ppu:F1}";
 
             if (_sprites.TryGetValue(cacheKey, out var cached) && cached != null)
                 return cached;
@@ -68,7 +68,7 @@ namespace LastBlock.Core
             {
                 tex.filterMode = isSmoothFx ? FilterMode.Bilinear : FilterMode.Point;
                 tex.wrapMode = TextureWrapMode.Clamp;
-                var spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), pivot, ppu);
+                var spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), pivot, ppu, 0, SpriteMeshType.FullRect);
                 spr.name = relativePath;
                 _sprites[cacheKey] = spr;
                 return spr;
@@ -87,6 +87,31 @@ namespace LastBlock.Core
             Sprite fallback = CreateProceduralFallback(relativePath, pivot, ppu);
             _sprites[cacheKey] = fallback;
             return fallback;
+        }
+
+        private static float GetDefaultPpu(string relativePath, bool isHiResEntity)
+        {
+            // Normalize player, live zombies, and zombie corpses to consistent human world scale (~0.595 units shoulder width)
+            switch (relativePath)
+            {
+                case "Entities/player_unarmed": return 43.5f;
+                case "Entities/player_unarmed_attack": return 48.7f;
+                case "Entities/player_pistol": return 42.0f;
+                case "Entities/player_melee": return 40.3f;
+                case "Entities/player_axe": return 38.6f;
+                case "Entities/player_shotgun": return 37.0f;
+                case "Entities/player_rifle": return 35.3f;
+
+                case "Entities/zombie_walker": return 52.0f;
+                case "Entities/zombie_sprinter": return 53.0f;
+                case "Entities/zombie_hazmat": return 53.3f;
+
+                case "Entities/corpse_walker": return 36.0f;
+                case "Entities/corpse_sprinter": return 36.0f;
+                case "Entities/corpse_hazmat": return 35.0f;
+
+                default: return isHiResEntity ? 42f : GameConstants.PixelsPerUnit;
+            }
         }
 
         public static Tile GetTile(string relativePath, Tile.ColliderType colliderType = Tile.ColliderType.None)
