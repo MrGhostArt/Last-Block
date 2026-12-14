@@ -884,13 +884,25 @@ namespace LastBlock.UI
             float btnY = diagBox.y + 308f;
             GUI.Label(new Rect(diagBox.x + 16, btnY - 24, 490, 22), "ДОСТУПНІ МЕДИЧНІ МАНІПУЛЯЦІЇ:", _headerLabelStyle);
 
+            int disinfCount = inv.CountItem("antiseptic") + inv.CountItem("herbal_poultice");
             if (GUI.Button(new Rect(diagBox.x + 16, btnY, 240, 36),
-                $"1. Дезінфікувати спиртом ({inv.CountItem("antiseptic")})", _buttonStyle))
+                $"1. Дезінфікувати рану ({disinfCount})", _buttonStyle))
             {
                 if (inv.CountItem("antiseptic") > 0 && h.DisinfectZone(_selectedBodyZone))
+                {
                     inv.ConsumeItem("antiseptic", 1);
+                }
+                else if (inv.CountItem("herbal_poultice") > 0 && h.DisinfectZone(_selectedBodyZone))
+                {
+                    inv.ConsumeItem("herbal_poultice", 1);
+                    h.TakePainkillers(24f);
+                    h.TakeAntibiotics(18f);
+                    GameEvents.RaiseToast("Рану оброблено трав'яною припаркою!", MoodleSeverity.Green);
+                }
                 else
-                    GameEvents.RaiseToast("Немає антисептика або зона не потребує обробки.", MoodleSeverity.Yellow);
+                {
+                    GameEvents.RaiseToast("Немає антисептика чи трав'яної припарки, або зона не потребує обробки.", MoodleSeverity.Yellow);
+                }
             }
 
             if (GUI.Button(new Rect(diagBox.x + 266, btnY, 240, 36),

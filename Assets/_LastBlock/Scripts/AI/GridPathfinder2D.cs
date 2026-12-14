@@ -26,7 +26,7 @@ namespace LastBlock.AI
             Vector2 startWorld,
             Vector2 targetWorld,
             List<Vector2> outWaypoints,
-            int maxIterations = 650)
+            int maxIterations = 950)
         {
             outWaypoints.Clear();
             if (grid == null) return false;
@@ -92,7 +92,7 @@ namespace LastBlock.AI
                         continue;
 
                     var cell = grid.GetCell(next.x, next.y);
-                    if (cell == null || cell.IsWall || cell.IsLowProp)
+                    if (cell == null || cell.IsWall || cell.IsLowProp || cell.IsWater)
                         continue;
 
                     // Prevent diagonal corner-cutting across solid walls/doors

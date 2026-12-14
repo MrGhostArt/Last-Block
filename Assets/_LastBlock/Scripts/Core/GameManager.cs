@@ -326,6 +326,8 @@ namespace LastBlock.Core
                     {
                         City.Stations[i]?.TickStation(step, CurrentWeather);
                     }
+
+                    City.TickEcosystem(step, CurrentWeather);
                 }
             }
 

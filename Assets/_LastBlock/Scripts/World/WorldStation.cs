@@ -11,7 +11,8 @@ namespace LastBlock.World
         WaterSink,
         RainBarrel,
         Campfire,
-        PortableGenerator
+        PortableGenerator,
+        FuelPump
     }
 
     /// <summary>
@@ -72,6 +73,30 @@ namespace LastBlock.World
             RefreshVisual();
         }
 
+        public bool IsFuelPumpPowered()
+        {
+            var gm = GameManager.Instance;
+            if (gm == null || gm.IsPowerGridOnline)
+                return true;
+
+            var city = gm.City;
+            if (city == null) return false;
+
+            Vector2 myPos = transform.position;
+            for (int i = 0; i < city.Stations.Count; i++)
+            {
+                var st = city.Stations[i];
+                if (st == null || st.Kind != StationKind.PortableGenerator || !st.IsActive)
+                    continue;
+
+                if (LinkedBuildingId >= 0 && st.LinkedBuildingId == LinkedBuildingId)
+                    return true;
+                if (Vector2.Distance(myPos, st.transform.position) <= 6.8f)
+                    return true;
+            }
+            return false;
+        }
+
         public string GetPromptUk(bool cityWaterOnline)
         {
             return Kind switch
@@ -81,13 +106,16 @@ namespace LastBlock.World
                     : (StoredResourceUnits > 0.5f ? "[E] Кран вимкнено (Злити залишки технічної води)" : "[E] Водопровід порожній"),
                 StationKind.RainBarrel => $"[E] Дощова бочка ({Mathf.FloorToInt(StoredResourceUnits)} порц. технічної води)",
                 StationKind.Campfire => IsActive
-                    ? $"[E] Вогнище горить ({StoredResourceUnits:F1} год) — Підкинути дошку / Відкрити Крафт [Tab]"
-                    : "[E] Згасле вогнище — Розпалити (1x Дошка)",
+                    ? $"[E] Вогнище горить ({StoredResourceUnits:F1} год) — Підкинути хмиз/дошку / Крафт [Tab]"
+                    : "[E] Згасле вогнище — Розпалити (2x Гілки або 1x Дошка)",
                 StationKind.PortableGenerator => IsActive
                     ? $"[E] Генератор працює ({StoredResourceUnits:F1} год) — Вимкнути"
                     : (StoredResourceUnits > 0.2f
                         ? $"[ПКМ / B] Узяти в руки | [E] Запустити ({StoredResourceUnits:F1} год)"
-                        : "[ПКМ / B] Узяти генератор у руки | [E] Заправити"),
+                        : "[ПКМ / B] Узяти генератор у руки | [E] Заправити каністрою"),
+                StationKind.FuelPump => IsFuelPumpPowered()
+                    ? "[E] Паливна колонка АЗС — Наповнити порожню каністру бензином"
+                    : "[E] Колонка АЗС знеструмлена (потрібен працюючий генератор поруч!)",
                 _ => $"[E] {TitleUk}"
             };
         }
@@ -134,20 +162,27 @@ namespace LastBlock.World
                     break;
 
                 case StationKind.Campfire:
-                    if (inv.ConsumeItem("wood_plank", 1))
+                    if (inv.ConsumeItem("wood_branch", 2))
+                    {
+                        StoredResourceUnits = Mathf.Min(16f, StoredResourceUnits + 3.5f);
+                        IsActive = true;
+                        RefreshVisual();
+                        GameEvents.RaiseToast("Підкинуто хмиз у вогнище! Відкрийте Крафт [Tab] для готування й кип'ятіння.", MoodleSeverity.Green);
+                    }
+                    else if (inv.ConsumeItem("wood_plank", 1))
                     {
                         StoredResourceUnits = Mathf.Min(16f, StoredResourceUnits + 5f);
                         IsActive = true;
                         RefreshVisual();
-                        GameEvents.RaiseToast("Вогнище розпалено! Зігрівайтеся та кип'ятіть воду у вкладці Крафту [Tab].", MoodleSeverity.Green);
+                        GameEvents.RaiseToast("Вогнище розпалено дошкою! Зігрівайтеся та готуйте у вкладці Крафту [Tab].", MoodleSeverity.Green);
                     }
                     else if (!IsActive)
                     {
-                        GameEvents.RaiseToast("Потрібна Дерев'яна дошка (x1), щоб розпалити багаття.", MoodleSeverity.Yellow);
+                        GameEvents.RaiseToast("Потрібні Гілки/Хмиз (x2) або Дерев'яна дошка (x1), щоб розпалити багаття.", MoodleSeverity.Yellow);
                     }
                     else
                     {
-                        GameEvents.RaiseToast("Ви біля вогню. Натисніть [Tab], щоб кип'ятити воду або стерилізувати бинти.", MoodleSeverity.Green);
+                        GameEvents.RaiseToast("Ви біля вогню. Натисніть [Tab], щоб смажити рибу/м'ясо, кип'ятити воду або варити припарки.", MoodleSeverity.Green);
                     }
                     break;
 
@@ -166,13 +201,36 @@ namespace LastBlock.World
                     {
                         StoredResourceUnits = 18f;
                         IsActive = true;
-                        GameEvents.RaiseToast("Генератор заправлено й запущено! Живлення будівлі відновлено.", MoodleSeverity.Green);
+                        var emptyCan = ItemInstance.Create("empty_fuel_can", 1);
+                        if (!inv.TryAddItem(emptyCan))
+                            GroundLootDrop.Spawn((Vector2)transform.position + Vector2.down * 0.45f, emptyCan);
+                        GameEvents.RaiseToast("Генератор заправлено й запущено! Порожню каністру збережено для повторної заправки на АЗС.", MoodleSeverity.Green);
                     }
                     else
                     {
-                        GameEvents.RaiseToast("Бак генератора порожній! Натисніть [ПКМ / B], щоб перенести його, або знайдіть Каністру бензину.", MoodleSeverity.Yellow);
+                        GameEvents.RaiseToast("Бак генератора порожній! Натисніть [ПКМ / B], щоб перенести його, або заправте Каністрою бензину.", MoodleSeverity.Yellow);
                     }
                     RefreshVisual();
+                    break;
+
+                case StationKind.FuelPump:
+                    if (!IsFuelPumpPowered())
+                    {
+                        if (AudioManager.Instance != null) AudioManager.Instance.Play2D("dry_fire", 0.55f);
+                        GameEvents.RaiseToast("Насос АЗС знеструмлено! Принесіть у руках генератор, поставте поруч (до 6 кл.) і запустіть його.", MoodleSeverity.Red);
+                        break;
+                    }
+                    if (!inv.ConsumeItem("empty_fuel_can", 1))
+                    {
+                        GameEvents.RaiseToast("Потрібна Порожня каністра, щоб набрати бензин із колонки!", MoodleSeverity.Yellow);
+                        break;
+                    }
+                    var filledCan = ItemInstance.Create("fuel_can", 1);
+                    if (!inv.TryAddItem(filledCan))
+                        GroundLootDrop.Spawn((Vector2)transform.position + Vector2.down * 0.5f, filledCan);
+                    AudioManager.Instance?.PlayAtPosition("drink_water", transform.position, 0.72f, 14f, 0.80f);
+                    AcousticSystem.Instance?.EmitSound(transform.position, 6.5f, "Насос паливної колонки", true);
+                    GameEvents.RaiseToast("Порожню каністру повністю заправлено бензином з АЗС!", MoodleSeverity.Green);
                     break;
             }
         }

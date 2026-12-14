@@ -8,6 +8,7 @@ namespace LastBlock.World
         public SurfaceType Surface = SurfaceType.Grass;
         public bool IsWall;
         public bool IsLowProp; // Furniture / cars / barrels: blocks movement, NOT FoV vision!
+        public bool IsWater;   // River / lake cells: blocks walking, allows FoV vision & bullets!
         public bool BlocksVision;
         public int BuildingId = -1; // -1 = outdoors
         public bool IsExplored;
@@ -18,7 +19,7 @@ namespace LastBlock.World
         {
             get
             {
-                if (IsWall || IsLowProp) return false;
+                if (IsWall || IsLowProp || IsWater) return false;
                 if (Portal != null) return Portal.CanPlayerPassThrough;
                 return true;
             }

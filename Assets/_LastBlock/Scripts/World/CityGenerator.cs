@@ -57,6 +57,7 @@ namespace LastBlock.World
         }
 
         private Transform _worldRoot;
+        private float _rainSproutAccumulator;
 
         public Transform FindAuthoredTemplate()
         {
@@ -250,7 +251,7 @@ namespace LastBlock.World
             {
                 var c = candidates[i];
                 var cell = GridData.GetCell(c.x, c.y);
-                if (cell != null && !cell.IsWall && !cell.IsLowProp && cell.Portal == null)
+                if (cell != null && !cell.IsWall && !cell.IsLowProp && !cell.IsWater && cell.Portal == null)
                 {
                     chosen = c;
                     foundSpot = true;
@@ -291,6 +292,75 @@ namespace LastBlock.World
             }
 
             return st;
+        }
+
+        /// <summary>
+        /// Ticks foraging regrowth (berry bushes, deadwood, stones) and dynamically sprouts forest mushrooms
+        /// and medicinal herbs near pine trees during rain (Hybrid Foraging).
+        /// </summary>
+        public void TickEcosystem(float elapsedGameHours, WeatherType weather)
+        {
+            if (_worldRoot == null || GridData == null) return;
+
+            var nodes = _worldRoot.GetComponentsInChildren<ForageableNode>(false);
+            int ephemeralCount = 0;
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                if (nodes[i] == null) continue;
+                nodes[i].TickRegrowth(elapsedGameHours, weather);
+                if (nodes[i].DestroyWhenHarvested) ephemeralCount++;
+            }
+
+            bool isRaining = weather == WeatherType.LightRain || weather == WeatherType.ColdStorm;
+            if (!isRaining || ephemeralCount >= 18) return;
+
+            _rainSproutAccumulator += elapsedGameHours * (weather == WeatherType.ColdStorm ? 1.45f : 1.0f);
+            while (_rainSproutAccumulator >= 0.85f && ephemeralCount < 18)
+            {
+                _rainSproutAccumulator -= 0.85f;
+                if (TrySproutRainForageNearTrees())
+                    ephemeralCount++;
+                else
+                    break;
+            }
+        }
+
+        private bool TrySproutRainForageNearTrees()
+        {
+            var trees = _worldRoot.GetComponentsInChildren<ChoppableTree>(false);
+            if (trees.Length == 0) return false;
+
+            int startIdx = Random.Range(0, trees.Length);
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                var tree = trees[(startIdx + attempt) % trees.Length];
+                if (tree == null || tree.IsChopped) continue;
+
+                Vector2Int tc = GridData.WorldToCell(tree.transform.position);
+                int ox = Random.Range(-2, 3);
+                int oy = Random.Range(-2, 3);
+                if (ox == 0 && oy == 0) oy = -1;
+
+                int cx = tc.x + ox;
+                int cy = tc.y + oy;
+                var cell = GridData.GetCell(cx, cy);
+                if (cell == null || !cell.IsWalkableForPlayer || cell.BuildingId >= 0) continue;
+                if (cell.Surface != SurfaceType.Grass && cell.Surface != SurfaceType.Dirt) continue;
+
+                Vector2 worldPos = GridData.CellToWorldCenter(cx, cy);
+                if (Physics2D.OverlapCircle(worldPos, 0.42f) != null) continue;
+
+                bool spawnMushroom = Random.value < 0.62f;
+                var kind = spawnMushroom ? ForageResourceKind.WildMushrooms : ForageResourceKind.MedicinalHerbs;
+                var go = new GameObject(spawnMushroom ? $"RainMushroom_{cx}_{cy}" : $"RainHerbs_{cx}_{cy}");
+                ParentToRuntimeRoot(go);
+                go.transform.position = new Vector3(worldPos.x, worldPos.y, 0f);
+                go.AddComponent<SpriteRenderer>();
+                var node = go.AddComponent<ForageableNode>();
+                node.InitializeNode(kind, destroyOnHarvest: true);
+                return true;
+            }
+            return false;
         }
 
         private void OnDrawGizmos()

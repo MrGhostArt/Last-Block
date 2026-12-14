@@ -58,6 +58,7 @@ namespace LastBlock.Player
         private Vector2 _lastRecordedPos;
         private float _footstepTimer;
         private float _decoyCooldown;
+        private float _fishingCooldown;
         private float _handsFullToastCooldown;
         private bool _crouchToggled;
         private float _stridePhase;
@@ -66,6 +67,7 @@ namespace LastBlock.Player
         private float _postHitGraceTimer;
         private float _grabSlowTimer;
         private float _blockToastCooldown;
+        private float _unarmedAttackVisualTimer;
         private readonly HashSet<int> _discoveredBuildings = new HashSet<int>();
 
         public bool IsGrabbedByZombie => _grabSlowTimer > 0.01f;
@@ -205,7 +207,14 @@ namespace LastBlock.Player
 
             float dt = Time.deltaTime;
             if (_decoyCooldown > 0f) _decoyCooldown -= dt;
+            if (_fishingCooldown > 0f) _fishingCooldown -= dt;
             if (_handsFullToastCooldown > 0f) _handsFullToastCooldown -= dt;
+            if (_unarmedAttackVisualTimer > 0f)
+            {
+                _unarmedAttackVisualTimer -= dt;
+                if (_unarmedAttackVisualTimer <= 0f)
+                    UpdateEquippedSprite();
+            }
             TickCombatTimers(dt);
             var gm = GameManager.Instance;
             WeatherType weather = gm != null ? gm.CurrentWeather : WeatherType.Overcast;
@@ -600,6 +609,18 @@ namespace LastBlock.Player
                 if (candidate == null) candidate = c.GetComponent<WorldContainer>();
                 if (candidate == null) candidate = c.GetComponent<WorldStation>();
                 if (candidate == null) candidate = c.GetComponent<BedRestInteractable>();
+                if (candidate == null)
+                {
+                    var forage = c.GetComponent<ForageableNode>();
+                    if (forage != null && (forage.CanHarvest || forage.Kind == ForageResourceKind.BerryBush))
+                        candidate = forage;
+                }
+                if (candidate == null)
+                {
+                    var tree = c.GetComponent<ChoppableTree>();
+                    if (tree != null && !tree.IsChopped)
+                        candidate = tree;
+                }
                 if (candidate == null) continue;
 
                 if (!CanReachInteractable(origin, candidate))
@@ -608,7 +629,10 @@ namespace LastBlock.Player
                 Vector2 toObj = (Vector2)c.transform.position - origin;
                 float d = toObj.magnitude;
                 float angleBias = Vector2.Angle(AimDirection, toObj) / 180f * 0.65f;
-                float score = d + angleBias;
+                float priorityPenalty = candidate is ChoppableTree
+                    ? (CraftingSystem.HasAnyWorkingTool(Inventory, "axe|stone_axe", out _) ? 0.35f : 0.95f)
+                    : (candidate is ForageableNode fn && !fn.CanHarvest ? 0.85f : 0f);
+                float score = d + angleBias + priorityPenalty;
                 if (score < bestScore)
                 {
                     bestScore = score;
@@ -637,6 +661,19 @@ namespace LastBlock.Player
                 HighlightedInteractableTransform = null;
                 ActiveInteractionPromptUk = "[ПКМ / B / E] Поставити генератор на землю";
                 return;
+            }
+
+            if (target == null || (target is ChoppableTree && !CraftingSystem.HasAnyWorkingTool(Inventory, "axe|stone_axe", out _) && IsNearWaterShore(out _)))
+            {
+                if (IsNearWaterShore(out _))
+                {
+                    HighlightedInteractableTransform = null;
+                    bool hasRod = CraftingSystem.HasAnyWorkingTool(Inventory, "fishing_rod", out _);
+                    ActiveInteractionPromptUk = hasRod
+                        ? "[E] Рибалити вудкою | [ПКМ / B] Набрати технічної води з водойми"
+                        : "[E] Набрати технічної води з водойми (скрафтіть Вудку для риболовлі)";
+                    return;
+                }
             }
 
             if (target == null)
@@ -669,6 +706,14 @@ namespace LastBlock.Player
             {
                 ActiveInteractionPromptUk = bed.GetPromptUk();
             }
+            else if (target is ForageableNode forage)
+            {
+                ActiveInteractionPromptUk = forage.GetPromptUk();
+            }
+            else if (target is ChoppableTree tree)
+            {
+                ActiveInteractionPromptUk = tree.GetPromptUk(Inventory);
+            }
         }
 
         private void ExecuteWorldInteract(bool secondaryAction)
@@ -686,8 +731,6 @@ namespace LastBlock.Player
                 return;
             }
 
-            if (target == null) return;
-
             if (secondaryAction)
             {
                 // Prioritize nearby PortableGenerator or Door/Window even if a loot crate is closer!
@@ -704,9 +747,27 @@ namespace LastBlock.Player
                     if (nearPortal.TryAddBarricadePlank(Inventory))
                         Telemetry?.RecordBarricadeBuilt();
                 }
+                else if (IsNearWaterShore(out var waterPosSec))
+                {
+                    TryScoopWaterFromShore(waterPosSec);
+                }
                 else
                 {
                     GameEvents.RaiseToast("Натисніть [ПКМ / B] біля генератора для перенесення або [B] біля вікон/дверей для барикади!", MoodleSeverity.Yellow);
+                }
+                return;
+            }
+
+            bool fallbackToWater = target == null ||
+                                   (target is ChoppableTree && !CraftingSystem.HasAnyWorkingTool(Inventory, "axe|stone_axe", out _) && IsNearWaterShore(out _));
+            if (fallbackToWater)
+            {
+                if (IsNearWaterShore(out var waterPos))
+                {
+                    if (CraftingSystem.HasAnyWorkingTool(Inventory, "fishing_rod", out _))
+                        TryFishAtWaterShore(waterPos);
+                    else
+                        TryScoopWaterFromShore(waterPos);
                 }
                 return;
             }
@@ -733,6 +794,17 @@ namespace LastBlock.Player
             else if (target is BedRestInteractable bed)
             {
                 bed.TrySleep(this);
+            }
+            else if (target is ForageableNode forage)
+            {
+                if (!forage.CanHarvest)
+                    GameEvents.RaiseToast(forage.GetPromptUk(), MoodleSeverity.Yellow);
+                else
+                    forage.TryHarvest(Inventory);
+            }
+            else if (target is ChoppableTree tree)
+            {
+                tree.TryChopStep(this);
             }
         }
 
@@ -822,6 +894,17 @@ namespace LastBlock.Player
                 GameEvents.RaiseToast("Застосовано індивідуальну аптечку ІФАК.", MoodleSeverity.Green);
                 return true;
             }
+            if (def.Id == "herbal_poultice")
+            {
+                var bleedOrWound = Health.FindMostUrgentBleedingZone();
+                if (bleedOrWound.HasValue)
+                    Health.DisinfectZone(bleedOrWound.Value);
+                Health.TakePainkillers(def.PainReduction);
+                Health.TakeAntibiotics(def.AntibioticPotency);
+                Inventory.RemoveSlotAt(slotIndex, 1);
+                GameEvents.RaiseToast("Прикладено трав'яну припарку (дезінфекція та зняття болю).", MoodleSeverity.Green);
+                return true;
+            }
             if (def.PainReduction > 0f)
             {
                 Health.TakePainkillers(def.PainReduction);
@@ -898,7 +981,96 @@ namespace LastBlock.Player
                 GameEvents.RaiseToast("Оберіть вільний прохід попереду для пастки.", MoodleSeverity.Yellow);
                 return false;
             }
+            if (item.ItemId == "fishing_rod")
+            {
+                if (IsNearWaterShore(out var waterPos))
+                {
+                    TryFishAtWaterShore(waterPos);
+                    return true;
+                }
+                GameEvents.RaiseToast("Підійдіть до берега річки, озера або дерев'яного пірса, щоб закинути вудку!", MoodleSeverity.Yellow);
+                return false;
+            }
             return false;
+        }
+
+        public bool IsNearWaterShore(out Vector2 nearestWaterWorldPos)
+        {
+            nearestWaterWorldPos = Vector2.zero;
+            if (WorldGrid == null) return false;
+
+            Vector2 origin = transform.position;
+            Vector2Int pc = WorldGrid.WorldToCell(origin);
+            float bestDist = 1.75f;
+            bool found = false;
+
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                for (int dy = -2; dy <= 2; dy++)
+                {
+                    var cell = WorldGrid.GetCell(pc.x + dx, pc.y + dy);
+                    if (cell == null || !cell.IsWater) continue;
+                    Vector2 wc = WorldGrid.CellToWorldCenter(pc.x + dx, pc.y + dy);
+                    float d = Vector2.Distance(origin, wc);
+                    if (d <= bestDist && WorldGrid.HasLineOfSight(origin, wc))
+                    {
+                        bestDist = d;
+                        nearestWaterWorldPos = wc;
+                        found = true;
+                    }
+                }
+            }
+            return found;
+        }
+
+        private void TryScoopWaterFromShore(Vector2 waterPos)
+        {
+            if (Inventory == null) return;
+            var flask = ItemInstance.Create("dirty_water", 1);
+            if (!Inventory.TryAddItem(flask))
+            {
+                GameEvents.RaiseToast("В інвентарі немає місця для фляги з водою!", MoodleSeverity.Yellow);
+                return;
+            }
+            AudioManager.Instance?.PlayAtPosition("drink_water", waterPos, 0.65f, 12f);
+            AcousticSystem.Instance?.EmitSound(waterPos, 3.2f, "Набір води з водойми", true);
+            GameEvents.RaiseToast("Набрано флягу води з водойми. Прокип'ятіть на багатті перед питтям!", MoodleSeverity.Yellow);
+        }
+
+        private void TryFishAtWaterShore(Vector2 waterPos)
+        {
+            if (_fishingCooldown > 0f)
+            {
+                GameEvents.RaiseToast("Поплавок ще у воді — зачекайте мить перед наступним закиданням...", MoodleSeverity.Yellow);
+                return;
+            }
+            if (!CraftingSystem.HasAnyWorkingTool(Inventory, "fishing_rod", out _))
+            {
+                GameEvents.RaiseToast("Потрібна ціла Саморобна вудка!", MoodleSeverity.Yellow);
+                return;
+            }
+            if (!Health.ConsumeStamina(8f))
+            {
+                GameEvents.RaiseToast("Ви надто виснажені для риболовлі!", MoodleSeverity.Yellow);
+                return;
+            }
+
+            _fishingCooldown = 1.8f;
+            CraftingSystem.DamageWorkingTool(Inventory, "fishing_rod", 7.0f);
+            AudioManager.Instance?.PlayAtPosition("drink_water", waterPos, 0.72f, 14f, 0.92f);
+            AcousticSystem.Instance?.EmitSound(waterPos, 4.6f, "Сплеск риболовлі", true);
+
+            if (Random.value < 0.78f)
+            {
+                var fish = ItemInstance.Create("raw_fish", 1);
+                if (!Inventory.TryAddItem(fish))
+                    GroundLootDrop.Spawn((Vector2)transform.position + AimDirection * 0.35f, fish);
+                GameEvents.RaiseToast("Клювання! Ви витягли Свіжу річкову рибу — запечіть її на вогнищі.", MoodleSeverity.Green);
+            }
+            else
+            {
+                GameEvents.RaiseToast("Риба зірвалася з гачка! Спробуйте закинути ще раз.", MoodleSeverity.Yellow);
+            }
         }
 
         private bool CanReachInteractable(Vector2 origin, Component target)
@@ -1076,6 +1248,12 @@ namespace LastBlock.Player
             GameEvents.RaiseToast("Руки зайняті генератором! Натисніть [ПКМ] або [B], щоб кинути його й дістати зброю!", MoodleSeverity.Red);
         }
 
+        public void TriggerUnarmedAttackVisual(float duration = 0.28f)
+        {
+            _unarmedAttackVisualTimer = Mathf.Max(_unarmedAttackVisualTimer, duration);
+            UpdateEquippedSprite();
+        }
+
         public void UpdateEquippedSprite()
         {
             if (_sr == null) _sr = GetComponent<SpriteRenderer>();
@@ -1091,11 +1269,13 @@ namespace LastBlock.Player
             }
 
             var eq = Inventory?.GetActiveEquippedItem();
-            string spriteKey = "Entities/player_unarmed";
+            string spriteKey = _unarmedAttackVisualTimer > 0f
+                ? "Entities/player_unarmed_attack"
+                : "Entities/player_unarmed";
             if (eq?.Definition != null)
             {
                 if (eq.Definition.Category == ItemCategory.MeleeWeapon)
-                    spriteKey = eq.ItemId == "axe" ? "Entities/player_axe" : "Entities/player_melee";
+                    spriteKey = (eq.ItemId == "axe" || eq.ItemId == "stone_axe") ? "Entities/player_axe" : "Entities/player_melee";
                 else if (eq.Definition.Category == ItemCategory.RangedWeapon)
                     spriteKey = eq.ItemId == "pistol" ? "Entities/player_pistol"
                         : eq.ItemId == "shotgun" ? "Entities/player_shotgun"

@@ -46,7 +46,8 @@ namespace LastBlock.Core
         CeramicTile = 6,
         BrokenGlass = 7, // +30 tiles acoustic spike per GDD!
         Puddle = 8,
-        MetalGrate = 9
+        MetalGrate = 9,
+        Water = 10
     }
 
     public enum ItemCategory

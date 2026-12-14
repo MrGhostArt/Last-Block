@@ -243,14 +243,17 @@ namespace LastBlock.Player
             Vector2 aim = _player.AimDirection;
             bool hitAnything = false;
 
-            Color arcTint = hasWeapon && meleeWeapon.ItemId == "axe"
+            Color arcTint = hasWeapon && (meleeWeapon.ItemId == "axe" || meleeWeapon.ItemId == "stone_axe")
                 ? new Color(1.0f, 0.88f, 0.82f, 0.92f)
                 : new Color(0.88f, 0.94f, 1.0f, 0.88f);
             CombatVfxManager.SpawnMeleeSlash(origin, aim, range, arcTint, false);
             _player.TriggerBodyImpulse(0.16f);
+            if (!hasWeapon)
+                _player.TriggerUnarmedAttackVisual(0.28f);
 
-            // Detect Zombies and Windows/Doors in 85 degree forward melee arc
+            // Detect Zombies, Doors/Windows, and Choppable Pine Trees in forward melee arc
             Collider2D[] hits = Physics2D.OverlapCircleAll(origin + aim * (range * 0.45f), range * 0.78f);
+            bool choppedTreeThisSwing = false;
             for (int i = 0; i < hits.Length; i++)
             {
                 var col = hits[i];
@@ -271,6 +274,20 @@ namespace LastBlock.Player
                     {
                         portal.ApplyBashDamage(dmg * 0.75f, false);
                         hitAnything = true;
+                        continue;
+                    }
+
+                    if (!choppedTreeThisSwing && hasWeapon && (meleeWeapon.ItemId == "axe" || meleeWeapon.ItemId == "stone_axe"))
+                    {
+                        var tree = col.GetComponent<ChoppableTree>();
+                        if (tree != null && !tree.IsChopped && Vector2.Distance(origin, tree.transform.position) <= 1.65f)
+                        {
+                            if (tree.ReceiveMeleeAxeHit(_player.Inventory, meleeWeapon))
+                            {
+                                choppedTreeThisSwing = true;
+                                hitAnything = true;
+                            }
+                        }
                     }
                 }
             }
@@ -318,6 +335,7 @@ namespace LastBlock.Player
             Vector2 aim = _player.AimDirection;
             CombatVfxManager.SpawnMeleeSlash(origin, aim, 1.05f, new Color(0.95f, 0.78f, 0.45f, 0.75f), true);
             _player.TriggerBodyImpulse(0.14f);
+            _player.TriggerUnarmedAttackVisual(0.25f);
             Collider2D[] hits = Physics2D.OverlapCircleAll(origin + aim * 0.55f, 1.05f, 1 << GameConstants.LayerInfected);
             for (int i = 0; i < hits.Length; i++)
             {

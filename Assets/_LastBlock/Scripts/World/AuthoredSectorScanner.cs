@@ -62,10 +62,13 @@ namespace LastBlock.World
                     if (fTile != null)
                         cell.Surface = ClassifyTileSurface(GetTileKey(fTile), SurfaceType.WoodFloor);
 
+                    cell.IsWater = (cell.Surface == SurfaceType.Water);
+
                     TileBase wTile = wallsMap != null ? wallsMap.GetTile(pos) : null;
                     if (wTile != null)
                     {
                         cell.IsWall = true;
+                        cell.IsWater = false;
                         cell.BlocksVision = true;
                     }
                 }
@@ -140,7 +143,9 @@ namespace LastBlock.World
                             if (!coveredCells.Add(cellPos)) continue;
 
                             var cell = grid.GetCell(x, y);
-                            bool hasBuildingTile = (floorMap != null && floorMap.GetTile(new Vector3Int(x, y, 0)) != null) ||
+                            TileBase fTileAtCell = floorMap != null ? floorMap.GetTile(new Vector3Int(x, y, 0)) : null;
+                            bool isIndoorFloorTile = fTileAtCell != null && !GetTileKey(fTileAtCell).Contains("wood_bridge");
+                            bool hasBuildingTile = isIndoorFloorTile ||
                                                    cell.IsWall ||
                                                    cell.Portal != null ||
                                                    (wallsMap != null && wallsMap.GetTile(new Vector3Int(x, y, 0)) != null);
@@ -219,6 +224,39 @@ namespace LastBlock.World
                 var c = grid.GetCellAtWorld(h.transform.position);
                 if (c != null && !c.IsWall)
                     c.Surface = h.HazardSurface;
+            }
+
+            // 5.5 Generate Physics2D shoreline colliders for river/lake water cells & bind choppable pine trees
+            var waterColParent = new GameObject("RuntimeWaterColliders").transform;
+            waterColParent.SetParent(runtimeRoot, false);
+            for (int x = 0; x < width; x++)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    var cell = grid.GetCell(x, y);
+                    if (cell == null || !cell.IsWater) continue;
+
+                    bool bordersLand = false;
+                    for (int dx = -1; dx <= 1 && !bordersLand; dx++)
+                    {
+                        for (int dy = -1; dy <= 1 && !bordersLand; dy++)
+                        {
+                            if (dx == 0 && dy == 0) continue;
+                            var nb = grid.GetCell(x + dx, y + dy);
+                            if (nb != null && !nb.IsWater) bordersLand = true;
+                        }
+                    }
+
+                    if (bordersLand)
+                    {
+                        var wGo = new GameObject($"WaterShoreCol_{x}_{y}");
+                        wGo.layer = GameConstants.LayerLowObstacles;
+                        wGo.transform.SetParent(waterColParent, false);
+                        wGo.transform.position = new Vector3(x + 0.5f, y + 0.5f, 0f);
+                        var wc = wGo.AddComponent<BoxCollider2D>();
+                        wc.size = new Vector2(0.96f, 0.96f);
+                    }
+                }
             }
 
             // 6. Scan Low Obstacles (furniture, crates, cars, sandbags, trees) -> mark IsLowProp for A*
@@ -360,6 +398,12 @@ namespace LastBlock.World
                 ? (Vector2)playerMarker.transform.position
                 : new Vector2(13.5f, 13.5f);
 
+            var trees = runtimeRoot.GetComponentsInChildren<ChoppableTree>(false);
+            for (int i = 0; i < trees.Length; i++)
+            {
+                trees[i].BindGrid(grid);
+            }
+
             var zMarkers = runtimeRoot.GetComponentsInChildren<ZombieSpawnMarker>(false);
             zombieArchetypeOverrides.Clear();
             for (int i = 0; i < zMarkers.Length; i++)
@@ -444,6 +488,45 @@ namespace LastBlock.World
                     st.Kind = StationKind.Campfire;
                     if (string.IsNullOrWhiteSpace(st.TitleUk)) st.TitleUk = "Таборове вогнище";
                     if (!key.Contains("_off")) st.IsActive = true;
+                    continue;
+                }
+                if (key.Contains("prop_fuel_pump") || n.StartsWith("LD_Station_FuelPump"))
+                {
+                    var st = go.GetOrAddComponent<WorldStation>();
+                    st.Kind = StationKind.FuelPump;
+                    if (string.IsNullOrWhiteSpace(st.TitleUk)) st.TitleUk = "Паливна колонка АЗС";
+                    continue;
+                }
+
+                // Choppable Pine Trees & Natural Foraging Nodes
+                if (key.Contains("prop_tree_pine") || n.StartsWith("LD_Prop_PineTree"))
+                {
+                    go.GetOrAddComponent<ChoppableTree>();
+                    continue;
+                }
+                if (key.Contains("berry_bush") || n.StartsWith("LD_Forage_BerryBush"))
+                {
+                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.BerryBush;
+                    continue;
+                }
+                if (key.Contains("prop_deadwood") || n.StartsWith("LD_Forage_Deadwood"))
+                {
+                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.Deadwood;
+                    continue;
+                }
+                if (key.Contains("prop_sharp_stones") || n.StartsWith("LD_Forage_SharpStones"))
+                {
+                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.SharpStones;
+                    continue;
+                }
+                if (key.Contains("prop_mushrooms") || n.StartsWith("LD_Forage_Mushrooms"))
+                {
+                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.WildMushrooms;
+                    continue;
+                }
+                if (key.Contains("prop_herbs") || n.StartsWith("LD_Forage_Herbs"))
+                {
+                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.MedicinalHerbs;
                     continue;
                 }
 
@@ -540,6 +623,7 @@ namespace LastBlock.World
                             cfg.Preset = LootPresetType.GroceryShelf;
                         }
                         else if (key.Contains("fridge")) { cont.ContainerTitleUk = "Холодильник"; cont.IsRefrigerated = true; cfg.Preset = LootPresetType.RefrigeratorPerishable; }
+                        else if (key.Contains("gasstation")) { cont.ContainerTitleUk = "Стелаж автотоварів АЗС"; cfg.Preset = LootPresetType.GasStationShelf; }
                         else if (key.Contains("groceryshelf")) { cont.ContainerTitleUk = "Стелаж продуктів"; cfg.Preset = LootPresetType.GroceryShelf; }
                         else if (key.Contains("surgicalsafe")) { cont.ContainerTitleUk = "Хірургічний сейф"; cfg.Preset = LootPresetType.SurgicalSafe; }
                         else if (key.Contains("med_cabinet") || key.Contains("medcabinet")) { cont.ContainerTitleUk = "Шафа медикаментів"; cfg.Preset = LootPresetType.PharmacyMedCabinet; cfg.SpawnLoreNote = true; }
@@ -575,6 +659,8 @@ namespace LastBlock.World
             { z.transform.position = new Vector3(35f, 31f, 0f); z.BuildingId = 7; z.BuildingNameUk = "Старий сарай"; z.LocationCategory = "Warehouse"; z.SizeTiles = new Vector2Int(4, 4); z.RoofStyle = RoofStyleType.Metal; z.SpawnInteriorLight = false; }
             else if (objName.StartsWith("Building_8"))
             { z.transform.position = new Vector3(54f, 9f, 0f); z.BuildingId = 8; z.BuildingNameUk = "Південний будинок"; z.LocationCategory = "Residential"; z.SizeTiles = new Vector2Int(12, 9); z.RoofStyle = RoofStyleType.Shingles; z.SpawnInteriorLight = true; }
+            else if (objName.StartsWith("Building_9"))
+            { z.transform.position = new Vector3(75f, 30f, 0f); z.BuildingId = 9; z.BuildingNameUk = "АЗС «НАФТА-7»"; z.LocationCategory = "Store"; z.SizeTiles = new Vector2Int(7, 6); z.RoofStyle = RoofStyleType.Metal; z.SpawnInteriorLight = true; }
         }
 
         private static bool IsExteriorZoneBoundaryCell(BuildingZone zone, int x, int y)
@@ -660,6 +746,9 @@ namespace LastBlock.World
         public static SurfaceType ClassifyTileSurface(string key, SurfaceType fallback)
         {
             if (string.IsNullOrEmpty(key)) return fallback;
+            if (key.Contains("water_")) return SurfaceType.Water;
+            if (key.Contains("wood_bridge")) return SurfaceType.WoodFloor;
+            if (key.Contains("sand_bank")) return SurfaceType.Dirt;
             if (key.Contains("broken_glass")) return SurfaceType.BrokenGlass;
             if (key.Contains("puddle")) return SurfaceType.Puddle;
             if (key.Contains("creaky")) return SurfaceType.CreakyWood;
