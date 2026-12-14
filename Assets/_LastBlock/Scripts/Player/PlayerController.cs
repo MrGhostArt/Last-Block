@@ -1366,8 +1366,10 @@ namespace LastBlock.Player
             {
                 if (eq.Definition.Category == ItemCategory.MeleeWeapon)
                 {
-                    spriteKey = (eq.ItemId == "axe" || eq.ItemId == "stone_axe") ? "Entities/player_axe"
-                        : (eq.ItemId == "hammer" || eq.ItemId == "stone_hammer") ? "Entities/player_hammer"
+                    spriteKey = eq.ItemId == "axe" ? "Entities/player_axe"
+                        : eq.ItemId == "stone_axe" ? "Entities/player_stone_axe"
+                        : eq.ItemId == "hammer" ? "Entities/player_hammer"
+                        : eq.ItemId == "stone_hammer" ? "Entities/player_stone_hammer"
                         : (eq.ItemId == "hoe" || eq.ItemId == "garden_hoe") ? "Entities/player_hoe"
                         : "Entities/player_melee";
                 }
@@ -1383,8 +1385,10 @@ namespace LastBlock.Player
                         spriteKey = "Entities/player_fishing_rod";
                     else if (eq.ItemId == "hoe" || eq.ItemId == "garden_hoe")
                         spriteKey = "Entities/player_hoe";
-                    else if (eq.ItemId == "hammer" || eq.ItemId == "stone_hammer")
+                    else if (eq.ItemId == "hammer")
                         spriteKey = "Entities/player_hammer";
+                    else if (eq.ItemId == "stone_hammer")
+                        spriteKey = "Entities/player_stone_hammer";
                 }
             }
             _sr.sprite = SpriteRegistry.GetSprite(spriteKey);

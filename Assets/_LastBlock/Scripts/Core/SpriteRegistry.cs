@@ -99,7 +99,9 @@ namespace LastBlock.Core
                 case "Entities/player_pistol": return 42.0f;
                 case "Entities/player_melee": return 42.0f;
                 case "Entities/player_axe": return 38.6f;
+                case "Entities/player_stone_axe": return 38.6f;
                 case "Entities/player_hammer": return 38.6f;
+                case "Entities/player_stone_hammer": return 40.3f;
                 case "Entities/player_hoe": return 38.6f;
                 case "Entities/player_fishing_rod": return 38.6f;
                 case "Entities/player_shotgun": return 37.0f;
