@@ -48,6 +48,8 @@ namespace LastBlock.AI
         private Vector2 _lockedAttackDir = Vector2.right;
         private bool _attackConnected;
         private float _groanTimer;
+        private float _footstepTimer;
+        private float _closeWarningCooldown;
         private float _staggerTimer;
         private float _hitFlashTimer;
         private float _hpBarVisibleTimer;
@@ -294,7 +296,7 @@ namespace LastBlock.AI
             {
                 UpdatePerceptionAndState(dt);
             }
-            UpdateGroanAmbience(dt);
+            UpdateGroanAmbience(dt, visible);
         }
 
         private void FixedUpdate()
@@ -463,6 +465,7 @@ namespace LastBlock.AI
                 float moveSpd = MoveSpeed * speedMult;
                 _rb.linearVelocity = dir * moveSpd;
                 _stridePhase += fdt * moveSpd * (Archetype == ZombieArchetype.Sprinter ? 5.8f : 4.2f);
+                UpdateZombieFootsteps(fdt, myPos, moveSpd);
                 float gaitSway = Archetype == ZombieArchetype.Sprinter
                     ? Mathf.Sin(_stridePhase) * 9.5f
                     : Mathf.Sin(_stridePhase) * 6.5f + Mathf.Cos(_stridePhase * 0.5f) * 3.0f;
@@ -807,14 +810,77 @@ namespace LastBlock.AI
             _targetInvestigatePos = cur;
         }
 
-        private void UpdateGroanAmbience(float dt)
+        private void UpdateZombieFootsteps(float fdt, Vector2 myPos, float moveSpd)
         {
+            if (_player == null || AudioManager.Instance == null || moveSpd < 0.25f) return;
+
+            float distToPlayer = Vector2.Distance(myPos, _player.transform.position);
+            if (distToPlayer > 14.5f) return;
+
+            _footstepTimer -= fdt * Mathf.Clamp(moveSpd / 2.2f, 0.55f, 2.2f);
+            if (_footstepTimer > 0f) return;
+
+            _footstepTimer = Archetype == ZombieArchetype.Sprinter ? 0.34f : 0.48f;
+            SurfaceType surface = _grid != null ? _grid.GetSurfaceAtWorld(myPos) : SurfaceType.Grass;
+            string clip = AcousticSystem.GetSurfaceStepSfx(surface);
+
+            bool activePursuit = CurrentState == ZombieState.Chase || CurrentState == ZombieState.InvestigateSound || CurrentState == ZombieState.InvestigateLight;
+            float vol = activePursuit
+                ? (Archetype == ZombieArchetype.ArmoredHazmat ? 0.62f : Archetype == ZombieArchetype.Sprinter ? 0.56f : 0.48f)
+                : 0.32f;
+            if (surface == SurfaceType.BrokenGlass) vol = 0.85f;
+            else if (surface == SurfaceType.Water) vol = 0.52f;
+
+            AudioManager.Instance.PlayAtPosition(clip, myPos, vol, 14.5f, 0.12f);
+        }
+
+        private void UpdateGroanAmbience(float dt, bool visibleToPlayer)
+        {
+            if (AudioManager.Instance == null) return;
+            if (_closeWarningCooldown > 0f) _closeWarningCooldown -= dt;
+
+            Vector2 myPos = transform.position;
+            float distToPlayer = _player != null ? Vector2.Distance(myPos, _player.transform.position) : 999f;
+            bool pursuing = CurrentState == ZombieState.Chase || CurrentState == ZombieState.AttackPlayer;
+            bool investigating = CurrentState == ZombieState.InvestigateSound || CurrentState == ZombieState.InvestigateLight;
+
+            // Immediate close-range audio warning when an unseen zombie sneaks up from behind or around a corner!
+            if (!visibleToPlayer && (pursuing || investigating) && distToPlayer <= 4.8f && _closeWarningCooldown <= 0f)
+            {
+                _closeWarningCooldown = 4.2f;
+                _groanTimer = Random.Range(2.0f, 3.4f);
+                string warnClip = (Archetype == ZombieArchetype.Sprinter || distToPlayer <= 2.8f) ? "zombie_alert" : "zombie_groan";
+                AudioManager.Instance.PlayAtPosition(warnClip, myPos, 0.84f, 18f, 0.11f);
+                return;
+            }
+
+            // Cap timer when zombie switches into close pursuit so it never stays silent for 10+ seconds
+            if (pursuing && distToPlayer <= 7.0f && _groanTimer > 2.6f)
+                _groanTimer = Random.Range(0.9f, 2.2f);
+
             _groanTimer -= dt;
             if (_groanTimer <= 0f)
             {
-                _groanTimer = Random.Range(7f, 16f);
-                if (AudioManager.Instance != null)
-                    AudioManager.Instance.PlayAtPosition("zombie_groan", transform.position, 0.38f, 14f);
+                if (pursuing && distToPlayer <= 7.0f)
+                {
+                    _groanTimer = Random.Range(1.8f, 3.4f);
+                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.76f, 22f, 0.12f);
+                }
+                else if (pursuing)
+                {
+                    _groanTimer = Random.Range(3.2f, 5.4f);
+                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.62f, 22f, 0.10f);
+                }
+                else if (investigating)
+                {
+                    _groanTimer = Random.Range(4.2f, 7.2f);
+                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.52f, 18f, 0.10f);
+                }
+                else
+                {
+                    _groanTimer = Random.Range(6.5f, 12.0f);
+                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.46f, 16f, 0.10f);
+                }
             }
         }
     }

@@ -134,6 +134,7 @@ namespace LastBlock.Core
             var clip = GetClip(clipName);
             if (clip == null) return;
             var src = GetAvailableSource();
+            src.panStereo = 0f;
             src.pitch = pitch;
             src.volume = Mathf.Clamp01(volume);
             src.PlayOneShot(clip);
@@ -145,14 +146,19 @@ namespace LastBlock.Core
             if (clip == null) return;
 
             float distFactor = 1f;
+            float stereoPan = 0f;
             if (_listenerTarget != null)
             {
-                float d = Vector2.Distance(_listenerTarget.position, worldPos);
+                Vector2 listenerPos = _listenerTarget.position;
+                float d = Vector2.Distance(listenerPos, worldPos);
                 if (d >= maxHearingDist) return;
-                distFactor = 1f - Mathf.Pow(d / maxHearingDist, 1.35f);
+                distFactor = 1f - Mathf.Pow(d / maxHearingDist, 1.15f);
+                float panRange = Mathf.Max(4.2f, maxHearingDist * 0.42f);
+                stereoPan = Mathf.Clamp((worldPos.x - listenerPos.x) / panRange, -0.82f, 0.82f);
             }
 
             var src = GetAvailableSource();
+            src.panStereo = stereoPan;
             src.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
             src.volume = Mathf.Clamp01(baseVolume * distFactor);
             src.PlayOneShot(clip);

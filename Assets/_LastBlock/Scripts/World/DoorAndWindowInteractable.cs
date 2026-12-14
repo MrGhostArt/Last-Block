@@ -8,7 +8,7 @@ namespace LastBlock.World
 {
     /// <summary>
     /// Chokepoint 1-tile Door or Window supporting stealth opening, crowbar prying, glass shattering,
-    /// 3-tier wooden plank Barricading (7 Days to Die / Zomboid reference), and zombie bashing!
+    /// 3-tier wooden plank Barricading, and zombie bashing!
     /// </summary>
     [RequireComponent(typeof(SpriteRenderer), typeof(BoxCollider2D))]
     public class DoorAndWindowInteractable : MonoBehaviour

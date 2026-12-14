@@ -116,7 +116,7 @@ namespace LastBlock.Vision
 
             if (_colorAdjustments != null)
             {
-                // Severe blood loss drains world color down to -68 saturation (DayZ / Zomboid style)
+                // Severe blood loss drains world color down to -68 saturation
                 float targetSat = Mathf.Lerp(-68f, -10f, bloodRatio);
                 _colorAdjustments.saturation.value = Mathf.Lerp(_colorAdjustments.saturation.value, targetSat, dt * 4f);
                 float targetContrast = night ? 18f : 14f;

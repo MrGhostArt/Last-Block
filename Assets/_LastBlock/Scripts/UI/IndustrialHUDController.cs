@@ -70,13 +70,13 @@ namespace LastBlock.UI
         private Texture2D _minimapTex;
         private float _minimapRefreshTimer;
 
-        // Procedural realistic anatomical body silhouette (220x360) for Medical Modal
-        private const int BodyTexW = 220;
-        private const int BodyTexH = 360;
+        // Procedural anatomical body silhouette (200x350) for Medical Modal
+        private const int BodyTexW = 200;
+        private const int BodyTexH = 350;
         private Texture2D _bodySilhouetteTex;
         private sbyte[] _bodyZoneMask;
-        private byte[] _bodyShadeMask;
-        private bool[] _bodyOutlineMask;
+        private bool[] _bodyOuterEdgeMask;
+        private bool[] _bodyZoneSeamMask;
         private Color32[] _bodyPixels;
         private float _bodyTexRefreshTimer;
 
@@ -828,7 +828,7 @@ namespace LastBlock.UI
             var h = player.Health;
             var inv = player.Inventory;
 
-            // Left Side: Realistic Anatomical Human Silhouette Paperdoll (Project Zomboid / DayZ clinical style)
+            // Left Side: Realistic Anatomical Human Silhouette Paperdoll (clinical survival style)
             Rect bodyBox = new Rect(win.x + 20, win.y + 54, 380, 546);
             GUI.Box(bodyBox, GUIContent.none, _panelStyle);
             GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 10, 352, 22), "АНАТОМІЧНА СХЕМА ТІЛА (КЛІК ПО ЗОНІ)", _headerLabelStyle);
@@ -844,39 +844,39 @@ namespace LastBlock.UI
                 DrawSolidRect(new Rect(figureStage.x + 1, figureStage.y + gy * (figureStage.height / 9f), figureStage.width - 2, 1f), new Color(1f, 1f, 1f, 0.03f));
 
             UpdateBodySilhouetteTexture(h);
-            Rect silRect = new Rect(figureStage.x + (figureStage.width - 216f) * 0.5f, figureStage.y + 10f, 216f, 354f);
+            Rect silRect = new Rect(figureStage.x + (figureStage.width - 200f) * 0.5f, figureStage.y + 13f, 200f, 350f);
             if (_bodySilhouetteTex != null)
                 GUI.DrawTexture(silRect, _bodySilhouetteTex, ScaleMode.StretchToFill);
 
-            // Direct clickable anatomical hitboxes over the silhouette
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.36f, silRect.y + silRect.height * 0.01f, silRect.width * 0.28f, silRect.height * 0.19f), BodyZone.Head);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.31f, silRect.y + silRect.height * 0.20f, silRect.width * 0.38f, silRect.height * 0.30f), BodyZone.Torso);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.07f, silRect.y + silRect.height * 0.20f, silRect.width * 0.24f, silRect.height * 0.41f), BodyZone.LeftArm);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.69f, silRect.y + silRect.height * 0.20f, silRect.width * 0.24f, silRect.height * 0.41f), BodyZone.RightArm);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.29f, silRect.y + silRect.height * 0.50f, silRect.width * 0.21f, silRect.height * 0.48f), BodyZone.LeftLeg);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.50f, silRect.y + silRect.height * 0.50f, silRect.width * 0.21f, silRect.height * 0.48f), BodyZone.RightLeg);
+            // Direct clickable anatomical hitboxes matching the exact 200x350 silhouette coordinates
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 74f, silRect.y + 12f, 52f, 58f), BodyZone.Head);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 64f, silRect.y + 70f, 72f, 122f), BodyZone.Torso);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 22f, silRect.y + 76f, 44f, 134f), BodyZone.LeftArm);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 134f, silRect.y + 76f, 44f, 134f), BodyZone.RightArm);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 62f, silRect.y + 192f, 38f, 150f), BodyZone.LeftLeg);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 100f, silRect.y + 192f, 38f, 150f), BodyZone.RightLeg);
 
-            // Compact PZ-style clinical callout pills around the silhouette for instant readability & easy clicking
-            DrawBodyCalloutTag(new Rect(figureStage.x + 8, figureStage.y + 12, 114, 42), BodyZone.Head, h,
-                new Vector2(figureStage.x + 122, figureStage.y + 33), new Vector2(silRect.x + silRect.width * 0.46f, silRect.y + silRect.height * 0.10f));
-            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 122, figureStage.y + 12, 114, 42), BodyZone.Torso, h,
-                new Vector2(figureStage.x + figureStage.width - 122, figureStage.y + 33), new Vector2(silRect.x + silRect.width * 0.54f, silRect.y + silRect.height * 0.31f));
-            DrawBodyCalloutTag(new Rect(figureStage.x + 8, figureStage.y + 148, 98, 46), BodyZone.LeftArm, h,
-                new Vector2(figureStage.x + 106, figureStage.y + 170), new Vector2(silRect.x + silRect.width * 0.22f, silRect.y + silRect.height * 0.40f));
-            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 106, figureStage.y + 148, 98, 46), BodyZone.RightArm, h,
-                new Vector2(figureStage.x + figureStage.width - 106, figureStage.y + 170), new Vector2(silRect.x + silRect.width * 0.78f, silRect.y + silRect.height * 0.40f));
-            DrawBodyCalloutTag(new Rect(figureStage.x + 8, figureStage.y + 286, 102, 46), BodyZone.LeftLeg, h,
-                new Vector2(figureStage.x + 110, figureStage.y + 308), new Vector2(silRect.x + silRect.width * 0.39f, silRect.y + silRect.height * 0.73f));
-            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 110, figureStage.y + 286, 102, 46), BodyZone.RightLeg, h,
-                new Vector2(figureStage.x + figureStage.width - 110, figureStage.y + 308), new Vector2(silRect.x + silRect.width * 0.61f, silRect.y + silRect.height * 0.73f));
+            // Compact PZ-style clinical callout pills flanking the silhouette (never overlapping arms/hands)
+            DrawBodyCalloutTag(new Rect(figureStage.x + 6, figureStage.y + 16, 98, 42), BodyZone.Head, h,
+                new Vector2(figureStage.x + 104, figureStage.y + 37), new Vector2(silRect.x + 84f, silRect.y + 37f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 104, figureStage.y + 16, 98, 42), BodyZone.Torso, h,
+                new Vector2(figureStage.x + figureStage.width - 104, figureStage.y + 37), new Vector2(silRect.x + 114f, silRect.y + 92f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + 6, figureStage.y + 138, 92, 46), BodyZone.LeftArm, h,
+                new Vector2(figureStage.x + 98, figureStage.y + 160), new Vector2(silRect.x + 54f, silRect.y + 148f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 98, figureStage.y + 138, 92, 46), BodyZone.RightArm, h,
+                new Vector2(figureStage.x + figureStage.width - 98, figureStage.y + 160), new Vector2(silRect.x + 146f, silRect.y + 148f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + 6, figureStage.y + 276, 96, 46), BodyZone.LeftLeg, h,
+                new Vector2(figureStage.x + 102, figureStage.y + 298), new Vector2(silRect.x + 78f, silRect.y + 272f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 102, figureStage.y + 276, 96, 46), BodyZone.RightLeg, h,
+                new Vector2(figureStage.x + figureStage.width - 102, figureStage.y + 298), new Vector2(silRect.x + 122f, silRect.y + 272f));
 
             // On-body visual wound/bandage/fracture markers
-            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.50f, silRect.y + silRect.height * 0.10f), BodyZone.Head, h);
-            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.50f, silRect.y + silRect.height * 0.34f), BodyZone.Torso, h);
-            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.19f, silRect.y + silRect.height * 0.41f), BodyZone.LeftArm, h);
-            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.81f, silRect.y + silRect.height * 0.41f), BodyZone.RightArm, h);
-            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.39f, silRect.y + silRect.height * 0.70f), BodyZone.LeftLeg, h);
-            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.61f, silRect.y + silRect.height * 0.70f), BodyZone.RightLeg, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + 100f, silRect.y + 38f), BodyZone.Head, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + 100f, silRect.y + 130f), BodyZone.Torso, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + 52f, silRect.y + 145f), BodyZone.LeftArm, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + 148f, silRect.y + 145f), BodyZone.RightArm, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + 81f, silRect.y + 258f), BodyZone.LeftLeg, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + 119f, silRect.y + 258f), BodyZone.RightLeg, h);
 
             // Systemic Overview under silhouette
             GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 422, 352, 114),
@@ -1111,6 +1111,52 @@ namespace LastBlock.UI
             return string.Empty;
         }
 
+        private static readonly float[,] HeadOuterProfile =
+        {
+            { 16f,  7.0f }, { 19f, 13.0f }, { 24f, 15.5f }, { 32f, 16.0f },
+            { 35f, 18.0f }, { 42f, 17.6f }, { 45f, 14.8f }, { 52f, 13.0f },
+            { 58f, 10.2f }, { 64f, 10.2f }, { 70f, 11.2f }, { 75f, 17.5f }
+        };
+
+        private static readonly float[,] TorsoOuterProfile =
+        {
+            {  68f, 10.8f }, {  73f, 20.5f }, {  79f, 34.0f }, {  87f, 40.0f },
+            {  98f, 37.5f }, { 112f, 32.0f }, { 126f, 28.0f }, { 142f, 24.5f },
+            { 156f, 26.0f }, { 170f, 30.5f }, { 184f, 32.5f }, { 194f, 32.0f }
+        };
+
+        private static readonly float[,] LegOuterProfile =
+        {
+            { 186f, 32.5f }, { 204f, 32.5f }, { 224f, 30.5f }, { 246f, 26.0f },
+            { 258f, 24.0f }, { 270f, 26.5f }, { 284f, 26.5f }, { 304f, 22.5f },
+            { 320f, 18.5f }, { 330f, 20.5f }, { 335f, 25.0f }, { 338f, 25.5f }
+        };
+
+        private static readonly float[,] LegInnerProfile =
+        {
+            { 188f, 0.0f }, { 194f, 2.4f }, { 206f, 3.8f }, { 230f, 5.0f },
+            { 254f, 6.8f }, { 270f, 6.5f }, { 288f, 7.0f }, { 310f, 8.5f },
+            { 326f, 8.0f }, { 333f, 6.5f }, { 338f, 6.0f }
+        };
+
+        private static float SampleSmoothCurve(float y, float[,] pts)
+        {
+            int n = pts.GetLength(0);
+            if (y <= pts[0, 0]) return pts[0, 1];
+            if (y >= pts[n - 1, 0]) return pts[n - 1, 1];
+            for (int i = 0; i < n - 1; i++)
+            {
+                float y0 = pts[i, 0], y1 = pts[i + 1, 0];
+                if (y >= y0 && y <= y1)
+                {
+                    float t = (y - y0) / (y1 - y0);
+                    t = t * t * (3f - 2f * t);
+                    return Mathf.Lerp(pts[i, 1], pts[i + 1, 1], t);
+                }
+            }
+            return 0f;
+        }
+
         private void EnsureBodySilhouetteMasks()
         {
             if (_bodyZoneMask != null && _bodySilhouetteTex != null) return;
@@ -1121,122 +1167,105 @@ namespace LastBlock.UI
                 wrapMode = TextureWrapMode.Clamp
             };
             _bodyZoneMask = new sbyte[BodyTexW * BodyTexH];
-            _bodyShadeMask = new byte[BodyTexW * BodyTexH];
-            _bodyOutlineMask = new bool[BodyTexW * BodyTexH];
+            _bodyOuterEdgeMask = new bool[BodyTexW * BodyTexH];
+            _bodyZoneSeamMask = new bool[BodyTexW * BodyTexH];
             _bodyPixels = new Color32[BodyTexW * BodyTexH];
 
-            for (int y = 0; y < BodyTexH; y++)
+            for (int ty = 0; ty < BodyTexH; ty++)
             {
-                float v = 1f - (y / (float)(BodyTexH - 1)); // 0 = top of head, 1 = bottom of feet
-                for (int x = 0; x < BodyTexW; x++)
+                // Texture2D y=0 is bottom; map to top-down pixel coordinates (0 = top of head, 349 = bottom of feet)
+                float py = (BodyTexH - 1) - ty;
+                for (int px = 0; px < BodyTexW; px++)
                 {
-                    float u = (x / (float)(BodyTexW - 1)) * 2f - 1f; // -1..+1
-                    int idx = y * BodyTexW + x;
-                    EvaluateAnatomicalSilhouette(u, v, out sbyte zoneId, out float sdf);
+                    int idx = ty * BodyTexW + px;
+                    EvaluateAnatomicalSilhouettePx(px, py, out sbyte zoneId, out float dist);
+                    _bodyZoneMask[idx] = zoneId;
+                    _bodyOuterEdgeMask[idx] = zoneId >= 0 && dist > -2.0f;
+                }
+            }
 
-                    if (sdf <= 0f)
+            // Precompute subtle inter-zone seams once
+            for (int ty = 1; ty < BodyTexH - 1; ty++)
+            {
+                for (int px = 1; px < BodyTexW - 1; px++)
+                {
+                    int idx = ty * BodyTexW + px;
+                    sbyte z = _bodyZoneMask[idx];
+                    if (z < 0 || _bodyOuterEdgeMask[idx]) continue;
+                    if (_bodyZoneMask[idx - 1] != z || _bodyZoneMask[idx + 1] != z ||
+                        _bodyZoneMask[idx - BodyTexW] != z || _bodyZoneMask[idx + BodyTexW] != z)
                     {
-                        _bodyZoneMask[idx] = zoneId;
-                        float depth = Mathf.Clamp01(-sdf * 18f);
-                        float directionalLight = Mathf.Clamp01(0.76f - u * 0.22f - (v - 0.35f) * 0.14f);
-                        float contour = 0.56f + 0.44f * Mathf.Sqrt(depth);
-
-                        // Subtle anatomical muscle / rib / joint definition
-                        float detail = 1f;
-                        if (zoneId == (sbyte)BodyZone.Torso)
-                        {
-                            float sternum = Mathf.Exp(-Mathf.Pow(u * 26f, 2f)) * (v > 0.23f && v < 0.44f ? 0.10f : 0f);
-                            float pec = Mathf.Exp(-Mathf.Pow((v - 0.295f) * 48f, 2f)) * (Mathf.Abs(u) < 0.14f ? 0.08f : 0f);
-                            float collar = Mathf.Exp(-Mathf.Pow((v - 0.215f + Mathf.Abs(u) * 0.06f) * 65f, 2f)) * (Mathf.Abs(u) < 0.17f ? 0.08f : 0f);
-                            detail -= (sternum + pec + collar);
-                        }
-                        else if (zoneId == (sbyte)BodyZone.Head)
-                        {
-                            float neckShadow = Mathf.Exp(-Mathf.Pow((v - 0.158f) * 52f, 2f)) * 0.14f;
-                            detail -= neckShadow;
-                        }
-                        else if (zoneId == (sbyte)BodyZone.LeftLeg || zoneId == (sbyte)BodyZone.RightLeg)
-                        {
-                            float knee = Mathf.Exp(-Mathf.Pow((v - 0.695f) * 42f, 2f)) * 0.09f;
-                            detail -= knee;
-                        }
-
-                        float shade = Mathf.Clamp01(contour * directionalLight * detail);
-                        _bodyShadeMask[idx] = (byte)Mathf.RoundToInt(shade * 255f);
-                        _bodyOutlineMask[idx] = sdf > -0.015f;
-                    }
-                    else
-                    {
-                        _bodyZoneMask[idx] = -1;
-                        _bodyShadeMask[idx] = 0;
-                        _bodyOutlineMask[idx] = false;
+                        _bodyZoneSeamMask[idx] = true;
                     }
                 }
             }
         }
 
-        private static void EvaluateAnatomicalSilhouette(float u, float v, out sbyte zoneId, out float bestSdf)
+        private static void EvaluateAnatomicalSilhouettePx(float px, float py, out sbyte zoneId, out float dist)
         {
-            float dHead = SdfSmoothUnion(
-                SdfEllipse(u, v, 0f, 0.082f, 0.132f, 0.064f),
-                SdfEllipse(u, v, 0f, 0.122f, 0.098f, 0.044f), 0.018f);
-            dHead = Mathf.Min(dHead, SdfEllipse(Mathf.Abs(u), v, 0.128f, 0.092f, 0.022f, 0.024f));
-            float dNeck = SdfCapsule(u, v, 0f, 0.148f, 0f, 0.194f, 0.060f);
-            dHead = SdfSmoothUnion(dHead, dNeck, 0.014f);
+            float x = px - (BodyTexW * 0.5f);
+            float ax = Mathf.Abs(x);
+            float y = py;
 
-            float dShoulders = SdfCapsule(u, v, -0.22f, 0.218f, 0.22f, 0.218f, 0.048f);
-            float dChest = SdfTaperedCapsule(u, v, 0f, 0.232f, 0f, 0.375f, 0.205f, 0.155f);
-            float dPelvis = SdfTaperedCapsule(u, v, 0f, 0.375f, 0f, 0.488f, 0.155f, 0.188f);
-            float dTorso = SdfSmoothUnion(SdfSmoothUnion(dShoulders, dChest, 0.022f), dPelvis, 0.022f);
-
-            // Arms (slightly angled outward in relaxed anatomical standing pose)
-            float dLArm = EvaluateArmSdf(u, v, -1f);
-            float dRArm = EvaluateArmSdf(u, v, 1f);
-
-            // Legs (natural stance with slight gap between thighs and calves)
-            float dLLeg = EvaluateLegSdf(u, v, -1f);
-            float dRLeg = EvaluateLegSdf(u, v, 1f);
-
-            bestSdf = dHead;
-            zoneId = (sbyte)BodyZone.Head;
-
-            if (dTorso < bestSdf) { bestSdf = dTorso; zoneId = (sbyte)BodyZone.Torso; }
-            if (dLArm < bestSdf) { bestSdf = dLArm; zoneId = (sbyte)BodyZone.LeftArm; }
-            if (dRArm < bestSdf) { bestSdf = dRArm; zoneId = (sbyte)BodyZone.RightArm; }
-            if (dLLeg < bestSdf) { bestSdf = dLLeg; zoneId = (sbyte)BodyZone.LeftLeg; }
-            if (dRLeg < bestSdf) { bestSdf = dRLeg; zoneId = (sbyte)BodyZone.RightLeg; }
-
-            // Clean anatomical cut boundaries between adjacent zones
-            if (bestSdf <= 0f)
+            // 1. Head & Neck (uniform isotropic pixel space — no stretching!)
+            float dHead = 999f;
+            if (y >= 15f && y <= 76f)
             {
-                if (v < 0.190f) zoneId = (sbyte)BodyZone.Head;
-                else if (v >= 0.495f) zoneId = u < 0f ? (sbyte)BodyZone.LeftLeg : (sbyte)BodyZone.RightLeg;
-                else if (Mathf.Abs(u) > 0.218f && v >= 0.190f && v <= 0.62f)
-                    zoneId = u < 0f ? (sbyte)BodyZone.LeftArm : (sbyte)BodyZone.RightArm;
+                float hw = SampleSmoothCurve(y, HeadOuterProfile);
+                float dx = ax - hw;
+                float dyTop = 16f - y;
+                dHead = dyTop > 0f ? Mathf.Sqrt(Mathf.Max(0f, dx) * Mathf.Max(0f, dx) + dyTop * dyTop) : dx;
             }
-        }
+            dHead = Mathf.Min(dHead, SdfTaperedCapsule(ax, y, 0f, 24f, 6.5f, 24f, 8.5f, 8.0f));
 
-        private static float EvaluateArmSdf(float u, float v, float side)
-        {
-            float su = u * side; // positive on active arm side
-            float deltoid = SdfEllipse(su, v, 0.258f, 0.238f, 0.072f, 0.048f);
-            float upper = SdfTaperedCapsule(su, v, 0.275f, 0.245f, 0.348f, 0.382f, 0.062f, 0.050f);
-            float forearm = SdfTaperedCapsule(su, v, 0.348f, 0.382f, 0.415f, 0.515f, 0.049f, 0.036f);
-            float hand = SdfEllipse(su, v, 0.432f, 0.552f, 0.042f, 0.044f);
-            float thumb = SdfCapsule(su, v, 0.402f, 0.532f, 0.376f, 0.558f, 0.016f);
-            float arm = SdfSmoothUnion(SdfSmoothUnion(deltoid, upper, 0.015f), forearm, 0.012f);
-            return SdfSmoothUnion(arm, SdfSmoothUnion(hand, thumb, 0.008f), 0.010f);
-        }
+            // 2. Torso
+            float dTorso = 999f;
+            if (y >= 68f && y <= 194f)
+            {
+                float hw = SampleSmoothCurve(y, TorsoOuterProfile);
+                dTorso = ax - hw;
+                if (y > 190f)
+                    dTorso = Mathf.Max(dTorso, y - 193f);
+            }
 
-        private static float EvaluateLegSdf(float u, float v, float side)
-        {
-            float su = u * side;
-            float thigh = SdfTaperedCapsule(su, v, 0.106f, 0.485f, 0.128f, 0.695f, 0.088f, 0.064f);
-            float calf = SdfTaperedCapsule(su, v, 0.128f, 0.695f, 0.136f, 0.905f, 0.062f, 0.040f);
-            float calfMuscle = SdfEllipse(su, v, 0.140f, 0.768f, 0.058f, 0.052f);
-            float foot = SdfTaperedCapsule(su, v, 0.136f, 0.912f, 0.172f, 0.955f, 0.040f, 0.032f);
-            float leg = SdfSmoothUnion(thigh, SdfSmoothUnion(calf, calfMuscle, 0.016f), 0.015f);
-            return SdfSmoothUnion(leg, foot, 0.012f);
+            // 3. Legs
+            float dLegs = 999f;
+            if (y >= 186f && y <= 338f)
+            {
+                float outW = SampleSmoothCurve(y, LegOuterProfile);
+                float inW = SampleSmoothCurve(y, LegInnerProfile);
+                dLegs = Mathf.Max(ax - outW, inW - ax);
+                if (y > 335f) dLegs = Mathf.Max(dLegs, y - 338f);
+            }
+
+            // 4. Arms + Open Palms + Thumbs (anatomical silhouette proportions)
+            float dDeltoid = SdfEllipse(ax, y, 39.0f, 94f, 11.0f, 13.0f);
+            float dUpperArm = SdfTaperedCapsule(ax, y, 42.0f, 95f, 46.5f, 136f, 10.5f, 8.8f);
+            float dForearm = SdfTaperedCapsule(ax, y, 46.5f, 136f, 54.0f, 175f, 8.6f, 6.4f);
+            float dHand = SdfTaperedCapsule(ax, y, 55.5f, 179f, 62.5f, 202f, 8.6f, 7.2f);
+            float dThumb = SdfTaperedCapsule(ax, y, 59.0f, 182f, 72.5f, 190f, 3.8f, 2.7f);
+            float dArm = SdfSmoothUnion(SdfSmoothUnion(dDeltoid, dUpperArm, 4.5f), dForearm, 3.5f);
+            dArm = SdfSmoothUnion(dArm, SdfSmoothUnion(dHand, dThumb, 2.5f), 2.5f);
+
+            float dBody = SdfSmoothUnion(dHead, dTorso, 3.5f);
+            dBody = SdfSmoothUnion(dBody, dLegs, 3.0f);
+            dist = SdfSmoothUnion(dBody, dArm, 4.5f);
+
+            if (dist > 0f)
+            {
+                zoneId = -1;
+                return;
+            }
+
+            // Check Arms BEFORE Legs so palms/fingers (y up to 209) never map to legs
+            if (y < 69f)
+                zoneId = (sbyte)BodyZone.Head;
+            else if (dArm < dTorso && dArm < dLegs && ax > 33.5f && y >= 78f)
+                zoneId = x < 0f ? (sbyte)BodyZone.LeftArm : (sbyte)BodyZone.RightArm;
+            else if (y >= 191f)
+                zoneId = x < 0f ? (sbyte)BodyZone.LeftLeg : (sbyte)BodyZone.RightLeg;
+            else
+                zoneId = (sbyte)BodyZone.Torso;
         }
 
         private static float SdfEllipse(float x, float y, float cx, float cy, float rx, float ry)
@@ -1247,21 +1276,11 @@ namespace LastBlock.UI
             return (k - 1f) * Mathf.Min(rx, ry);
         }
 
-        private static float SdfCapsule(float x, float y, float ax, float ay, float bx, float by, float r)
-        {
-            float pax = x - ax, pay = y - ay;
-            float bax = bx - ax, bay = by - ay;
-            float h = Mathf.Clamp01((pax * bax + pay * bay) / Mathf.Max(0.00001f, bax * bax + bay * bay));
-            float dx = pax - bax * h;
-            float dy = pay - bay * h;
-            return Mathf.Sqrt(dx * dx + dy * dy) - r;
-        }
-
         private static float SdfTaperedCapsule(float x, float y, float ax, float ay, float bx, float by, float rA, float rB)
         {
             float pax = x - ax, pay = y - ay;
             float bax = bx - ax, bay = by - ay;
-            float h = Mathf.Clamp01((pax * bax + pay * bay) / Mathf.Max(0.00001f, bax * bax + bay * bay));
+            float h = Mathf.Clamp01((pax * bax + pay * bay) / Mathf.Max(0.0001f, bax * bax + bay * bay));
             float dx = pax - bax * h;
             float dy = pay - bay * h;
             return Mathf.Sqrt(dx * dx + dy * dy) - Mathf.Lerp(rA, rB, h);
@@ -1280,64 +1299,53 @@ namespace LastBlock.UI
             if (_bodyTexRefreshTimer > 0f) return;
             _bodyTexRefreshTimer = 0.08f;
 
-            var zoneBaseColors = new Color[6];
+            var zoneFill = new Color32[6];
             float pulse = 0.84f + 0.16f * Mathf.Sin(Time.unscaledTime * 6.5f);
             for (int z = 0; z < 6; z++)
             {
                 var status = h.GetZone((BodyZone)z);
                 MoodleSeverity sev = status.GetZoneSeverity();
+                bool isSel = (BodyZone)z == _selectedBodyZone;
+
                 Color c = sev switch
                 {
-                    MoodleSeverity.Red => new Color(0.84f * pulse, 0.20f, 0.17f, 1f),
-                    MoodleSeverity.Yellow => new Color(0.84f, 0.60f, 0.20f, 1f),
-                    _ => new Color(0.36f, 0.58f, 0.34f, 1f)
+                    MoodleSeverity.Red => new Color(0.68f * pulse, 0.14f, 0.12f, 1f),
+                    MoodleSeverity.Yellow => new Color(0.64f, 0.45f, 0.14f, 1f),
+                    _ => new Color(0.085f, 0.100f, 0.114f, 1f) // Clean dark charcoal when healthy
                 };
-                if ((BodyZone)z == _selectedBodyZone)
-                {
-                    c = Color.Lerp(c, Color.white, 0.18f);
-                }
-                zoneBaseColors[z] = c;
+                if (isSel)
+                    c = Color.Lerp(c, new Color(0.28f, 0.34f, 0.38f, 1f), sev == MoodleSeverity.Green ? 0.55f : 0.22f);
+
+                zoneFill[z] = new Color32(
+                    (byte)Mathf.Clamp(Mathf.RoundToInt(c.r * 255f), 0, 255),
+                    (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * 255f), 0, 255),
+                    (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * 255f), 0, 255),
+                    255);
             }
 
             sbyte selId = (sbyte)_selectedBodyZone;
-            for (int y = 0; y < BodyTexH; y++)
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 outlineNormal = new Color32(212, 218, 222, 255);
+            Color32 outlineSelected = new Color32(255, 255, 255, 255);
+            Color32 seamNormal = new Color32(58, 66, 72, 220);
+            Color32 seamSelected = new Color32(235, 242, 245, 255);
+
+            int total = BodyTexW * BodyTexH;
+            for (int idx = 0; idx < total; idx++)
             {
-                for (int x = 0; x < BodyTexW; x++)
+                sbyte zid = _bodyZoneMask[idx];
+                if (zid < 0)
                 {
-                    int idx = y * BodyTexW + x;
-                    sbyte zid = _bodyZoneMask[idx];
-                    if (zid < 0)
-                    {
-                        _bodyPixels[idx] = new Color32(0, 0, 0, 0);
-                        continue;
-                    }
-
-                    // Detect inter-zone seam or outer edge for crisp clinical anatomy outline
-                    bool isSeam = _bodyOutlineMask[idx];
-                    if (!isSeam && x > 0 && x < BodyTexW - 1 && y > 0 && y < BodyTexH - 1)
-                    {
-                        if (_bodyZoneMask[idx - 1] != zid || _bodyZoneMask[idx + 1] != zid ||
-                            _bodyZoneMask[idx - BodyTexW] != zid || _bodyZoneMask[idx + BodyTexW] != zid)
-                        {
-                            isSeam = true;
-                        }
-                    }
-
-                    if (isSeam)
-                    {
-                        _bodyPixels[idx] = zid == selId
-                            ? new Color32(246, 248, 240, 255)
-                            : new Color32(18, 22, 24, 245);
-                        continue;
-                    }
-
-                    float shade = _bodyShadeMask[idx] / 255f;
-                    Color baseCol = zoneBaseColors[zid];
-                    byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(baseCol.r * shade * 255f), 0, 255);
-                    byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(baseCol.g * shade * 255f), 0, 255);
-                    byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(baseCol.b * shade * 255f), 0, 255);
-                    _bodyPixels[idx] = new Color32(r, g, b, 248);
+                    _bodyPixels[idx] = clear;
+                    continue;
                 }
+
+                if (_bodyOuterEdgeMask[idx])
+                    _bodyPixels[idx] = zid == selId ? outlineSelected : outlineNormal;
+                else if (_bodyZoneSeamMask[idx])
+                    _bodyPixels[idx] = zid == selId ? seamSelected : seamNormal;
+                else
+                    _bodyPixels[idx] = zoneFill[zid];
             }
 
             _bodySilhouetteTex.SetPixels32(_bodyPixels);
