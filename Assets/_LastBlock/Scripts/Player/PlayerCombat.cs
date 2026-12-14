@@ -285,7 +285,6 @@ namespace LastBlock.Player
                             if (tree.ReceiveMeleeAxeHit(_player.Inventory, meleeWeapon))
                             {
                                 choppedTreeThisSwing = true;
-                                hitAnything = true;
                             }
                         }
                     }
@@ -304,6 +303,10 @@ namespace LastBlock.Player
                 TopDownCameraFollow.Instance?.AddTrauma(0.22f);
                 if (AcousticSystem.Instance != null)
                     AcousticSystem.Instance.EmitSound(origin, noise * 1.35f, "Удар ближнього бою", true);
+            }
+            else if (choppedTreeThisSwing)
+            {
+                TopDownCameraFollow.Instance?.AddTrauma(0.12f);
             }
             else
             {

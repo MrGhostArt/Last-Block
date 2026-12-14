@@ -18,7 +18,8 @@ namespace LastBlock.Core
         Scratch = 0,      // Подряпина
         Laceration = 1,   // Рвана рана
         DeepWound = 2,    // Глибока рана (потребує зашивання!)
-        BulletWound = 3   // Кульове поранення (потребує зашивання!)
+        BulletWound = 3,  // Кульове поранення (потребує зашивання!)
+        Bite = 4          // Укус зараженого (високий ризик інфекції й кровотечі!)
     }
 
     public enum BandageQuality
@@ -182,6 +183,7 @@ namespace LastBlock.Core
                 WoundType.Laceration => "Рвана рана",
                 WoundType.DeepWound => "Глибока рана",
                 WoundType.BulletWound => "Кульове поранення",
+                WoundType.Bite => "Укус зараженого",
                 _ => wound.ToString()
             };
         }

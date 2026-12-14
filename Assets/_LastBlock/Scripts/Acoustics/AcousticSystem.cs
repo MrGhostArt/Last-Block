@@ -115,6 +115,7 @@ namespace LastBlock.Acoustics
                 SurfaceType.CeramicTile => 1.20f,
                 SurfaceType.Puddle => 1.55f,
                 SurfaceType.MetalGrate => 1.65f,
+                SurfaceType.Water => 1.75f,
                 SurfaceType.CreakyWood => 2.15f,
                 _ => 1.0f
             };
@@ -131,6 +132,7 @@ namespace LastBlock.Acoustics
                 SurfaceType.CreakyWood => "step_wood_creak",
                 SurfaceType.WoodFloor => "step_concrete",
                 SurfaceType.BrokenGlass => "step_glass",
+                SurfaceType.Water => "drink_water",
                 _ => "step_concrete"
             };
         }

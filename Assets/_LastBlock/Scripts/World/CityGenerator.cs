@@ -58,6 +58,18 @@ namespace LastBlock.World
 
         private Transform _worldRoot;
         private float _rainSproutAccumulator;
+        private static Material _sharedLitSpriteMat;
+
+        private static Material GetSharedLitSpriteMaterial()
+        {
+            if (_sharedLitSpriteMat == null)
+            {
+                var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+                if (litShader != null)
+                    _sharedLitSpriteMat = new Material(litShader);
+            }
+            return _sharedLitSpriteMat;
+        }
 
         public Transform FindAuthoredTemplate()
         {
@@ -154,9 +166,9 @@ namespace LastBlock.World
             sr.sprite = SpriteRegistry.GetSprite(spritePath, customPivot);
             sr.sortingLayerName = GameConstants.SortEntities;
 
-            var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
-            if (litShader != null)
-                sr.sharedMaterial = new Material(litShader);
+            var litMat = GetSharedLitSpriteMaterial();
+            if (litMat != null)
+                sr.sharedMaterial = litMat;
 
             var ys = go.AddComponent<YSortRenderer>();
             ys.IsStaticProp = true;
@@ -344,7 +356,7 @@ namespace LastBlock.World
                 int cx = tc.x + ox;
                 int cy = tc.y + oy;
                 var cell = GridData.GetCell(cx, cy);
-                if (cell == null || !cell.IsWalkableForPlayer || cell.BuildingId >= 0) continue;
+                if (cell == null || !cell.IsWalkableForPlayer || cell.IsWater || cell.BuildingId >= 0) continue;
                 if (cell.Surface != SurfaceType.Grass && cell.Surface != SurfaceType.Dirt) continue;
 
                 Vector2 worldPos = GridData.CellToWorldCenter(cx, cy);
@@ -355,7 +367,10 @@ namespace LastBlock.World
                 var go = new GameObject(spawnMushroom ? $"RainMushroom_{cx}_{cy}" : $"RainHerbs_{cx}_{cy}");
                 ParentToRuntimeRoot(go);
                 go.transform.position = new Vector3(worldPos.x, worldPos.y, 0f);
-                go.AddComponent<SpriteRenderer>();
+                var sr = go.AddComponent<SpriteRenderer>();
+                var litMat = GetSharedLitSpriteMaterial();
+                if (litMat != null)
+                    sr.sharedMaterial = litMat;
                 var node = go.AddComponent<ForageableNode>();
                 node.InitializeNode(kind, destroyOnHarvest: true);
                 return true;

@@ -92,7 +92,7 @@ namespace LastBlock.AI
                         continue;
 
                     var cell = grid.GetCell(next.x, next.y);
-                    if (cell == null || cell.IsWall || cell.IsLowProp || cell.IsWater)
+                    if (cell == null || cell.IsWall || cell.IsLowProp)
                         continue;
 
                     // Prevent diagonal corner-cutting across solid walls/doors
@@ -106,6 +106,11 @@ namespace LastBlock.AI
                     }
 
                     float stepCost = isDiag ? 1.414f : 1.0f;
+                    if (cell.IsWater)
+                    {
+                        // Zombies strongly prefer wooden bridges and dry ground, but can slowly wade after survivors
+                        stepCost += cell.IsDeepWater ? 6.0f : 3.5f;
+                    }
                     if (cell.Portal != null && !cell.Portal.CanPlayerPassThrough)
                     {
                         // Zombies prefer open entrances, but will bash closed doors / barricades if needed!
@@ -144,7 +149,7 @@ namespace LastBlock.AI
             {
                 Vector2 p = Vector2.Lerp(from, to, i / (float)steps);
                 var c = grid.GetCellAtWorld(p);
-                if (c == null || !c.IsWalkableForPlayer) return false;
+                if (c == null || !c.IsWalkableForPlayer || c.IsWater) return false;
             }
             return true;
         }

@@ -55,20 +55,23 @@ namespace LastBlock.World
                     var pos = new Vector3Int(x, y, 0);
 
                     TileBase gTile = groundMap != null ? groundMap.GetTile(pos) : null;
+                    string gKey = gTile != null ? GetTileKey(gTile) : string.Empty;
                     if (gTile != null)
-                        cell.Surface = ClassifyTileSurface(GetTileKey(gTile), cell.Surface);
+                        cell.Surface = ClassifyTileSurface(gKey, cell.Surface);
 
                     TileBase fTile = floorMap != null ? floorMap.GetTile(pos) : null;
                     if (fTile != null)
                         cell.Surface = ClassifyTileSurface(GetTileKey(fTile), SurfaceType.WoodFloor);
 
                     cell.IsWater = (cell.Surface == SurfaceType.Water);
+                    cell.IsDeepWater = cell.IsWater && gKey.Contains("water_deep");
 
                     TileBase wTile = wallsMap != null ? wallsMap.GetTile(pos) : null;
                     if (wTile != null)
                     {
                         cell.IsWall = true;
                         cell.IsWater = false;
+                        cell.IsDeepWater = false;
                         cell.BlocksVision = true;
                     }
                 }
@@ -226,38 +229,7 @@ namespace LastBlock.World
                     c.Surface = h.HazardSurface;
             }
 
-            // 5.5 Generate Physics2D shoreline colliders for river/lake water cells & bind choppable pine trees
-            var waterColParent = new GameObject("RuntimeWaterColliders").transform;
-            waterColParent.SetParent(runtimeRoot, false);
-            for (int x = 0; x < width; x++)
-            {
-                for (int y = 0; y < height; y++)
-                {
-                    var cell = grid.GetCell(x, y);
-                    if (cell == null || !cell.IsWater) continue;
-
-                    bool bordersLand = false;
-                    for (int dx = -1; dx <= 1 && !bordersLand; dx++)
-                    {
-                        for (int dy = -1; dy <= 1 && !bordersLand; dy++)
-                        {
-                            if (dx == 0 && dy == 0) continue;
-                            var nb = grid.GetCell(x + dx, y + dy);
-                            if (nb != null && !nb.IsWater) bordersLand = true;
-                        }
-                    }
-
-                    if (bordersLand)
-                    {
-                        var wGo = new GameObject($"WaterShoreCol_{x}_{y}");
-                        wGo.layer = GameConstants.LayerLowObstacles;
-                        wGo.transform.SetParent(waterColParent, false);
-                        wGo.transform.position = new Vector3(x + 0.5f, y + 0.5f, 0f);
-                        var wc = wGo.AddComponent<BoxCollider2D>();
-                        wc.size = new Vector2(0.96f, 0.96f);
-                    }
-                }
-            }
+            // 5.5 Water cells are slowly wadeable (no solid shoreline colliders; movement slowdown & wetness handled in runtime controllers)
 
             // 6. Scan Low Obstacles (furniture, crates, cars, sandbags, trees) -> mark IsLowProp for A*
             var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");

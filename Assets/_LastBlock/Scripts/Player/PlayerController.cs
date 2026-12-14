@@ -31,6 +31,9 @@ namespace LastBlock.Player
         public Vector2 AimDirection { get; private set; } = Vector2.right;
         public bool IsMoving { get; private set; }
         public bool IsIndoors { get; private set; }
+        public bool IsPeekingBuilding { get; private set; }
+        public bool IsInWater { get; private set; }
+        public bool IsInDeepWater { get; private set; }
         public bool IsNearHeatSource { get; private set; }
         public bool IsFlashlightOn { get; private set; }
         public float FlashlightBattery { get; private set; } = 85f;
@@ -43,6 +46,7 @@ namespace LastBlock.Player
         public string ActiveInteractionPromptUk { get; private set; } = string.Empty;
         public Transform HighlightedInteractableTransform { get; private set; }
         public string CurrentBuildingNameUk { get; private set; } = string.Empty;
+        public string PeekedBuildingNameUk { get; private set; } = string.Empty;
         public WorldContainer OpenWorldContainer { get; set; }
         public bool IsUiBlockingGameplay { get; set; }
 
@@ -218,7 +222,7 @@ namespace LastBlock.Player
             TickCombatTimers(dt);
             var gm = GameManager.Instance;
             WeatherType weather = gm != null ? gm.CurrentWeather : WeatherType.Overcast;
-            Health.SimulateTick(dt, IsMoving, CurrentStance, IsIndoors, IsNearHeatSource, weather);
+            Health.SimulateTick(dt, IsMoving, CurrentStance, IsIndoors, IsNearHeatSource, weather, IsInWater, IsInDeepWater);
         }
 
         private void FixedUpdate()
@@ -240,7 +244,8 @@ namespace LastBlock.Player
             float weightMult = Inventory != null ? Inventory.WeightSpeedMultiplier : 1.0f;
             float carryMult = IsCarryingGenerator ? 0.62f : 1.0f;
             float grabMult = IsGrabbedByZombie ? 0.45f : 1.0f;
-            float finalSpeed = BaseWalkSpeed * stanceMult * bioMult * weightMult * carryMult * grabMult;
+            float waterMult = IsInDeepWater ? 0.38f : (IsInWater ? 0.52f : 1.0f);
+            float finalSpeed = BaseWalkSpeed * stanceMult * bioMult * weightMult * carryMult * grabMult * waterMult;
 
             _rb.linearVelocity = _moveInput * finalSpeed + _knockbackVelocity;
             _knockbackVelocity = Vector2.MoveTowards(_knockbackVelocity, Vector2.zero, Time.fixedDeltaTime * 15.5f);
@@ -290,7 +295,7 @@ namespace LastBlock.Player
             if (GameInput.GetActionDown(GameActionKey.Crouch))
                 _crouchToggled = !_crouchToggled;
 
-            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint && !IsCarryingGenerator && !IsGrabbedByZombie)
+            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint && !IsCarryingGenerator && !IsGrabbedByZombie && !IsInWater)
             {
                 _crouchToggled = false;
                 CurrentStance = MoveStance.Sprint;
@@ -369,6 +374,12 @@ namespace LastBlock.Player
                 if (nearGen != null)
                 {
                     TryPickupGenerator(nearGen);
+                    return;
+                }
+
+                if (IsNearWaterShore(out var waterPosRmb))
+                {
+                    TryScoopWaterFromShore(waterPosRmb);
                     return;
                 }
             }
@@ -482,9 +493,18 @@ namespace LastBlock.Player
         {
             if (WorldGrid == null || _city == null) return;
 
-            int bId = WorldGrid.GetBuildingIdAtWorld(transform.position);
+            var standingCell = WorldGrid.GetCellAtWorld(transform.position);
+            IsInWater = standingCell != null && standingCell.IsWater;
+            IsInDeepWater = standingCell != null && standingCell.IsDeepWater;
+
+            int bId = standingCell != null ? standingCell.BuildingId : -1;
             IsIndoors = bId >= 0;
             CurrentBuildingNameUk = string.Empty;
+            PeekedBuildingNameUk = string.Empty;
+
+            int peekBuildingId = bId < 0 ? FindPeekedBuildingId() : -1;
+            IsPeekingBuilding = peekBuildingId >= 0;
+
             if (AudioManager.Instance != null)
                 AudioManager.Instance.SetIndoorState(IsIndoors);
 
@@ -492,7 +512,8 @@ namespace LastBlock.Player
             {
                 var b = _city.Buildings[i];
                 bool insideThis = b.Id == bId;
-                b.RoofController?.SetPlayerInside(insideThis);
+                bool peekingThis = !insideThis && b.Id == peekBuildingId;
+                b.RoofController?.SetRevealed(insideThis, peekingThis);
                 if (insideThis)
                 {
                     CurrentBuildingNameUk = b.NameUk;
@@ -500,6 +521,10 @@ namespace LastBlock.Player
                     {
                         GameEvents.RaiseToast($"Відкрито локацію: {b.NameUk}", MoodleSeverity.Green);
                     }
+                }
+                else if (peekingThis)
+                {
+                    PeekedBuildingNameUk = b.NameUk;
                 }
             }
 
@@ -517,6 +542,67 @@ namespace LastBlock.Player
             }
         }
 
+        /// <summary>
+        /// Detects when the survivor stands near an unbarricaded window or open door and looks inside,
+        /// allowing roof cutaway so the player can see interior rooms, loot, and zombies through the portal.
+        /// </summary>
+        public int FindPeekedBuildingId()
+        {
+            if (WorldGrid == null) return -1;
+
+            Vector2 origin = transform.position;
+            Vector2Int pc = WorldGrid.WorldToCell(origin);
+            int bestBuildingId = -1;
+            float bestScore = float.MaxValue;
+
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                for (int dy = -2; dy <= 2; dy++)
+                {
+                    var cell = WorldGrid.GetCell(pc.x + dx, pc.y + dy);
+                    if (cell?.Portal == null || cell.Portal.BlocksVision) continue;
+
+                    Vector2 portalPos = WorldGrid.CellToWorldCenter(pc.x + dx, pc.y + dy);
+                    Vector2 toPortal = portalPos - origin;
+                    float dist = toPortal.magnitude;
+                    if (dist > 2.25f) continue;
+
+                    float angle = dist > 0.05f ? Vector2.Angle(AimDirection, toPortal) : 0f;
+                    if (angle > 75f && dist > 1.15f) continue;
+
+                    if (!WorldGrid.HasLineOfSight(origin, portalPos)) continue;
+
+                    int portalBuildingId = ResolvePortalBuildingId(pc.x + dx, pc.y + dy);
+                    if (portalBuildingId < 0) continue;
+
+                    float score = dist + (angle / 90f) * 0.8f;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestBuildingId = portalBuildingId;
+                    }
+                }
+            }
+
+            return bestBuildingId;
+        }
+
+        private int ResolvePortalBuildingId(int px, int py)
+        {
+            var center = WorldGrid.GetCell(px, py);
+            if (center != null && center.BuildingId >= 0) return center.BuildingId;
+
+            int[] ox = { 1, -1, 0, 0 };
+            int[] oy = { 0, 0, 1, -1 };
+            for (int i = 0; i < 4; i++)
+            {
+                var nb = WorldGrid.GetCell(px + ox[i], py + oy[i]);
+                if (nb != null && nb.BuildingId >= 0)
+                    return nb.BuildingId;
+            }
+            return -1;
+        }
+
         private void TickFootsteps(float fdt, float currentSpeed)
         {
             _footstepTimer -= fdt * Mathf.Clamp(currentSpeed / 3.4f, 0.5f, 1.9f);
@@ -531,6 +617,7 @@ namespace LastBlock.Player
             string clip = AcousticSystem.GetSurfaceStepSfx(surface);
             float vol = CurrentStance == MoveStance.Crouch ? 0.28f : CurrentStance == MoveStance.Sprint ? 0.68f : 0.45f;
             if (surface == SurfaceType.BrokenGlass) vol = 0.88f;
+            else if (surface == SurfaceType.Water) vol = 0.42f;
 
             if (AudioManager.Instance != null)
                 AudioManager.Instance.PlayAtPosition(clip, transform.position, vol, 20f, 0.1f);
@@ -896,13 +983,16 @@ namespace LastBlock.Player
             }
             if (def.Id == "herbal_poultice")
             {
-                var bleedOrWound = Health.FindMostUrgentBleedingZone();
-                if (bleedOrWound.HasValue)
-                    Health.DisinfectZone(bleedOrWound.Value);
+                var targetZone = Health.FindMostUrgentUndisinfectedZone() ?? Health.FindMostUrgentBleedingZone();
+                bool disinfected = targetZone.HasValue && Health.DisinfectZone(targetZone.Value);
                 Health.TakePainkillers(def.PainReduction);
                 Health.TakeAntibiotics(def.AntibioticPotency);
                 Inventory.RemoveSlotAt(slotIndex, 1);
-                GameEvents.RaiseToast("Прикладено трав'яну припарку (дезінфекція та зняття болю).", MoodleSeverity.Green);
+                GameEvents.RaiseToast(
+                    disinfected
+                        ? $"Прикладено трав'яну припарку ({targetZone.Value.ToUkrainian()}): дезінфекція та зняття болю."
+                        : "Прийнято трав'яну припарку (знеболення та підтримка проти інфекції).",
+                    MoodleSeverity.Green);
                 return true;
             }
             if (def.PainReduction > 0f)
@@ -947,14 +1037,14 @@ namespace LastBlock.Player
                 Vector2 placePos = (Vector2)transform.position + AimDirection * 1.1f;
                 Vector2Int c = WorldGrid.WorldToCell(placePos);
                 var cell = WorldGrid.GetCell(c.x, c.y);
-                if (cell != null && cell.IsWalkableForPlayer && cell.Portal == null)
+                if (cell != null && cell.CanPlaceDeployable)
                 {
                     _city.SpawnStation(StationKind.Campfire, "Польове вогнище", "World/prop_campfire_on", c.x, c.y, true, cell.BuildingId);
                     Inventory.RemoveSlotAt(slotIndex, 1);
                     GameEvents.RaiseToast("Розкладено польове вогнище!", MoodleSeverity.Green);
                     return true;
                 }
-                GameEvents.RaiseToast("Оберіть вільний тайл попереду для вогнища.", MoodleSeverity.Yellow);
+                GameEvents.RaiseToast("Оберіть вільний сухий тайл попереду для вогнища.", MoodleSeverity.Yellow);
                 return false;
             }
 
@@ -963,7 +1053,7 @@ namespace LastBlock.Player
                 Vector2 placePos = (Vector2)transform.position + AimDirection * 1.0f;
                 Vector2Int c = WorldGrid.WorldToCell(placePos);
                 var cell = WorldGrid.GetCell(c.x, c.y);
-                if (cell != null && cell.IsWalkableForPlayer && cell.Trap == null)
+                if (cell != null && cell.CanPlaceDeployable)
                 {
                     var go = new GameObject($"SpikeTrap_{c.x}_{c.y}");
                     go.transform.position = new Vector3(c.x + 0.5f, c.y + 0.5f, 0f);
@@ -1057,7 +1147,7 @@ namespace LastBlock.Player
 
             _fishingCooldown = 1.8f;
             CraftingSystem.DamageWorkingTool(Inventory, "fishing_rod", 7.0f);
-            AudioManager.Instance?.PlayAtPosition("drink_water", waterPos, 0.72f, 14f, 0.92f);
+            AudioManager.Instance?.PlayAtPosition("drink_water", waterPos, 0.72f, 14f, 0.08f);
             AcousticSystem.Instance?.EmitSound(waterPos, 4.6f, "Сплеск риболовлі", true);
 
             if (Random.value < 0.78f)
@@ -1392,7 +1482,7 @@ namespace LastBlock.Player
                     ApplyKnockbackImpulse(pushAwayDir * 3.1f);
                     TriggerBodyImpulse(-0.12f);
                     CombatVfxManager.SpawnGuardDeflectVfx(transform.position, incomingFromDir);
-                    AudioManager.Instance?.PlayAtPosition("melee_hit", (Vector2)transform.position + incomingFromDir * 0.35f, 0.58f, 14f, 0.82f);
+                    AudioManager.Instance?.PlayAtPosition("melee_hit", (Vector2)transform.position + incomingFromDir * 0.35f, 0.58f, 14f, 0.08f);
                     TopDownCameraFollow.Instance?.AddTrauma(0.14f);
 
                     if (_blockToastCooldown <= 0f)
@@ -1422,18 +1512,18 @@ namespace LastBlock.Player
                 finalDamage *= 1.18f;
                 _grabSlowTimer = Mathf.Max(_grabSlowTimer, 0.68f);
                 if (sector == HitSector.Rear)
-                    wType = roll < 0.10f ? WoundType.Scratch : (roll < 0.50f ? WoundType.Laceration : WoundType.DeepWound);
+                    wType = roll < 0.55f ? WoundType.Bite : (roll < 0.85f ? WoundType.Laceration : WoundType.DeepWound);
                 else
-                    wType = roll < 0.16f ? WoundType.Scratch : (roll < 0.66f ? WoundType.Laceration : WoundType.DeepWound);
+                    wType = roll < 0.45f ? WoundType.Bite : (roll < 0.80f ? WoundType.Laceration : (roll < 0.92f ? WoundType.Scratch : WoundType.DeepWound));
             }
             else
             {
                 if (sector == HitSector.Rear)
-                    wType = roll < 0.16f ? WoundType.Scratch : (roll < 0.68f ? WoundType.Laceration : WoundType.DeepWound);
+                    wType = roll < 0.18f ? WoundType.Scratch : (roll < 0.60f ? WoundType.Laceration : (roll < 0.84f ? WoundType.Bite : WoundType.DeepWound));
                 else if (sector == HitSector.Front)
-                    wType = roll < 0.64f ? WoundType.Scratch : (roll < 0.92f ? WoundType.Laceration : WoundType.DeepWound);
+                    wType = roll < 0.58f ? WoundType.Scratch : (roll < 0.90f ? WoundType.Laceration : (roll < 0.96f ? WoundType.Bite : WoundType.DeepWound));
                 else
-                    wType = roll < 0.46f ? WoundType.Scratch : (roll < 0.84f ? WoundType.Laceration : WoundType.DeepWound);
+                    wType = roll < 0.42f ? WoundType.Scratch : (roll < 0.80f ? WoundType.Laceration : (roll < 0.92f ? WoundType.Bite : WoundType.DeepWound));
             }
 
             bool canFracture = archetype == ZombieArchetype.ArmoredHazmat && (roll > 0.60f || attackKind == ZombieAttackKind.BiteLunge);

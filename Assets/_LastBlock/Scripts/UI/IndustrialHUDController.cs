@@ -52,6 +52,7 @@ namespace LastBlock.UI
         private bool _showLabDemoTools;
 
         private Vector2 _craftScroll;
+        private Vector2 _medWoundScroll;
         private Vector2 _medLogScroll;
         private Vector2 _loreScroll;
         private Vector2 _settingsScroll;
@@ -68,6 +69,16 @@ namespace LastBlock.UI
         private Texture2D _texWhite;
         private Texture2D _minimapTex;
         private float _minimapRefreshTimer;
+
+        // Procedural realistic anatomical body silhouette (220x360) for Medical Modal
+        private const int BodyTexW = 220;
+        private const int BodyTexH = 360;
+        private Texture2D _bodySilhouetteTex;
+        private sbyte[] _bodyZoneMask;
+        private byte[] _bodyShadeMask;
+        private bool[] _bodyOutlineMask;
+        private Color32[] _bodyPixels;
+        private float _bodyTexRefreshTimer;
 
         private GUIStyle _panelStyle;
         private GUIStyle _headerLabelStyle;
@@ -390,7 +401,7 @@ namespace LastBlock.UI
                 $"ЛІХТАР [F]: {player.FlashlightBattery:F0}%", player.FlashlightBattery / 100f,
                 player.IsFlashlightOn ? GameConstants.MoodleYellow : GameConstants.ColorConcrete);
 
-            string envLine = $"{h.BodyTempC:F1}°C • Волог: {h.ClothingWetness:F0}% • {player.CurrentStance.ToUkrainian()}";
+            string envLine = $"{h.BodyTempC:F1}°C • Волог: {h.ClothingWetness:F0}% • {(player.IsInWater ? "У воді" : player.CurrentStance.ToUkrainian())}";
             GUI.Label(new Rect(vitalsRect.x + 12, vitalsRect.y + 138, 276, 24), envLine, _smallLabelStyle);
 
             // B. Sleek Center-Top Sector Clock, Tactical Radar & Objective Banner
@@ -428,7 +439,11 @@ namespace LastBlock.UI
 
             string locState = player.IsIndoors && !string.IsNullOrEmpty(player.CurrentBuildingNameUk)
                 ? $"📍 {player.CurrentBuildingNameUk}"
-                : "📍 Вулиці Сектора-7Д";
+                : player.IsPeekingBuilding && !string.IsNullOrEmpty(player.PeekedBuildingNameUk)
+                    ? $"👁 Огляд: {player.PeekedBuildingNameUk}"
+                    : player.IsInWater
+                        ? (player.IsInDeepWater ? "🌊 Глибока вода (брід)" : "🌊 Мілководдя (брід)")
+                        : "📍 Вулиці Сектора-7Д";
             GUI.Label(new Rect(infoX, clockRect.y + 106, 206, 28), locState, _smallLabelStyle);
 
             // Active Survival Objective Pill directly below top-center card
@@ -813,26 +828,62 @@ namespace LastBlock.UI
             var h = player.Health;
             var inv = player.Inventory;
 
-            // Left Side: Visual 6-Zone Anatomical Silhouette Diagram
+            // Left Side: Realistic Anatomical Human Silhouette Paperdoll (Project Zomboid / DayZ clinical style)
             Rect bodyBox = new Rect(win.x + 20, win.y + 54, 380, 546);
             GUI.Box(bodyBox, GUIContent.none, _panelStyle);
-            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 10, 350, 22), "СХЕМА УРАЖЕНЬ ОРГАНІЗМУ", _headerLabelStyle);
+            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 10, 352, 22), "АНАТОМІЧНА СХЕМА ТІЛА (КЛІК ПО ЗОНІ)", _headerLabelStyle);
 
-            float cx = bodyBox.x + 190f;
-            float cy = bodyBox.y + 55f;
+            Rect figureStage = new Rect(bodyBox.x + 12, bodyBox.y + 36, 356, 376);
+            DrawSolidRect(figureStage, new Color(0.068f, 0.080f, 0.090f, 0.96f));
+            DrawRectOutline(figureStage, new Color(0.24f, 0.28f, 0.29f, 0.9f), 1f);
 
-            DrawBodyZoneCard(new Rect(cx - 58, cy, 116, 68), BodyZone.Head, h);
-            DrawBodyZoneCard(new Rect(cx - 64, cy + 78, 128, 130), BodyZone.Torso, h);
-            DrawBodyZoneCard(new Rect(cx - 172, cy + 82, 98, 124), BodyZone.LeftArm, h);
-            DrawBodyZoneCard(new Rect(cx + 74, cy + 82, 98, 124), BodyZone.RightArm, h);
-            DrawBodyZoneCard(new Rect(cx - 68, cy + 220, 62, 142), BodyZone.LeftLeg, h);
-            DrawBodyZoneCard(new Rect(cx + 6, cy + 220, 62, 142), BodyZone.RightLeg, h);
+            // Subtle clinical grid lines behind silhouette
+            for (int gx = 1; gx < 8; gx++)
+                DrawSolidRect(new Rect(figureStage.x + gx * (figureStage.width / 8f), figureStage.y + 1, 1f, figureStage.height - 2), new Color(1f, 1f, 1f, 0.03f));
+            for (int gy = 1; gy < 9; gy++)
+                DrawSolidRect(new Rect(figureStage.x + 1, figureStage.y + gy * (figureStage.height / 9f), figureStage.width - 2, 1f), new Color(1f, 1f, 1f, 0.03f));
+
+            UpdateBodySilhouetteTexture(h);
+            Rect silRect = new Rect(figureStage.x + (figureStage.width - 216f) * 0.5f, figureStage.y + 10f, 216f, 354f);
+            if (_bodySilhouetteTex != null)
+                GUI.DrawTexture(silRect, _bodySilhouetteTex, ScaleMode.StretchToFill);
+
+            // Direct clickable anatomical hitboxes over the silhouette
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.36f, silRect.y + silRect.height * 0.01f, silRect.width * 0.28f, silRect.height * 0.19f), BodyZone.Head);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.31f, silRect.y + silRect.height * 0.20f, silRect.width * 0.38f, silRect.height * 0.30f), BodyZone.Torso);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.07f, silRect.y + silRect.height * 0.20f, silRect.width * 0.24f, silRect.height * 0.41f), BodyZone.LeftArm);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.69f, silRect.y + silRect.height * 0.20f, silRect.width * 0.24f, silRect.height * 0.41f), BodyZone.RightArm);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.29f, silRect.y + silRect.height * 0.50f, silRect.width * 0.21f, silRect.height * 0.48f), BodyZone.LeftLeg);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + silRect.width * 0.50f, silRect.y + silRect.height * 0.50f, silRect.width * 0.21f, silRect.height * 0.48f), BodyZone.RightLeg);
+
+            // Compact PZ-style clinical callout pills around the silhouette for instant readability & easy clicking
+            DrawBodyCalloutTag(new Rect(figureStage.x + 8, figureStage.y + 12, 114, 42), BodyZone.Head, h,
+                new Vector2(figureStage.x + 122, figureStage.y + 33), new Vector2(silRect.x + silRect.width * 0.46f, silRect.y + silRect.height * 0.10f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 122, figureStage.y + 12, 114, 42), BodyZone.Torso, h,
+                new Vector2(figureStage.x + figureStage.width - 122, figureStage.y + 33), new Vector2(silRect.x + silRect.width * 0.54f, silRect.y + silRect.height * 0.31f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + 8, figureStage.y + 148, 98, 46), BodyZone.LeftArm, h,
+                new Vector2(figureStage.x + 106, figureStage.y + 170), new Vector2(silRect.x + silRect.width * 0.22f, silRect.y + silRect.height * 0.40f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 106, figureStage.y + 148, 98, 46), BodyZone.RightArm, h,
+                new Vector2(figureStage.x + figureStage.width - 106, figureStage.y + 170), new Vector2(silRect.x + silRect.width * 0.78f, silRect.y + silRect.height * 0.40f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + 8, figureStage.y + 286, 102, 46), BodyZone.LeftLeg, h,
+                new Vector2(figureStage.x + 110, figureStage.y + 308), new Vector2(silRect.x + silRect.width * 0.39f, silRect.y + silRect.height * 0.73f));
+            DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 110, figureStage.y + 286, 102, 46), BodyZone.RightLeg, h,
+                new Vector2(figureStage.x + figureStage.width - 110, figureStage.y + 308), new Vector2(silRect.x + silRect.width * 0.61f, silRect.y + silRect.height * 0.73f));
+
+            // On-body visual wound/bandage/fracture markers
+            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.50f, silRect.y + silRect.height * 0.10f), BodyZone.Head, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.50f, silRect.y + silRect.height * 0.34f), BodyZone.Torso, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.19f, silRect.y + silRect.height * 0.41f), BodyZone.LeftArm, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.81f, silRect.y + silRect.height * 0.41f), BodyZone.RightArm, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.39f, silRect.y + silRect.height * 0.70f), BodyZone.LeftLeg, h);
+            DrawLimbOverlayMarker(new Vector2(silRect.x + silRect.width * 0.61f, silRect.y + silRect.height * 0.70f), BodyZone.RightLeg, h);
 
             // Systemic Overview under silhouette
-            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 432, 352, 104),
+            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 422, 352, 114),
                 $"Крововтрата: {h.TotalBleedRateMlPerSec:F1} мл/с  |  Об'єм крові: {h.BloodMl:F0} мл\n" +
                 $"Больовий шок: {h.EffectivePain:F0}%  |  Системний сепсис: {h.SystemicSepsis:F0}%\n" +
-                $"Швидкість руху: {(h.MovementSpeedMultiplier * 100f):F0}%  |  Штраф прицілу: +{h.AimSpreadPenaltyDegrees:F1}°",
+                $"Швидкість руху: {(h.MovementSpeedMultiplier * 100f):F0}%  |  Штраф прицілу: +{h.AimSpreadPenaltyDegrees:F1}°\n" +
+                $"Температура тіла: {h.BodyTempC:F1}°C  |  Вологість: {h.ClothingWetness:F0}%",
                 _bodyLabelStyle);
 
             // Right Side: Selected Zone Diagnostics & Surgical Procedures
@@ -846,39 +897,51 @@ namespace LastBlock.UI
             DrawBar(new Rect(diagBox.x + 16, diagBox.y + 42, 490, 20),
                 $"Стан тканин: {zs.ZoneHealth:F0}/100", zs.ZoneHealth / 100f, GetSeverityColor(zs.GetZoneSeverity()));
 
-            float wy = diagBox.y + 74f;
+            Rect woundsArea = new Rect(diagBox.x + 14, diagBox.y + 70, 496, 206);
+            float contentH = (zs.IsFractured ? 36f : 0f) + Mathf.Max(40f, zs.Wounds.Count * 68f + 6f);
+            _medWoundScroll = GUI.BeginScrollView(woundsArea, _medWoundScroll, new Rect(0, 0, 476, contentH));
+
+            float wy = 2f;
             if (zs.IsFractured)
             {
-                DrawStatusPill(new Rect(diagBox.x + 16, wy, 490, 26),
-                    zs.IsSplinted ? "ПЕРЕЛОМ КІСТКИ (Накладено шину — зростається)" : "ВІДКРИТИЙ/ЗАКРИТИЙ ПЕРЕЛОМ! Потрібна шина!",
+                DrawStatusPill(new Rect(2, wy, 470, 28),
+                    zs.IsSplinted ? "ПЕРЕЛОМ КІСТКИ (Накладено шину — зростається)" : "ПЕРЕЛОМ КІНЦІВКИ! Потрібна фіксуюча шина!",
                     zs.IsSplinted ? GameConstants.MoodleYellow : GameConstants.MoodleRed);
                 wy += 34f;
             }
 
             if (zs.Wounds.Count == 0 && !zs.IsFractured)
             {
-                GUI.Label(new Rect(diagBox.x + 16, wy, 480, 32), "Ушкоджень у цій анатомічній зоні не виявлено.", _bodyLabelStyle);
-                wy += 38f;
+                GUI.Label(new Rect(6, wy + 4, 464, 34), "Ушкоджень у цій анатомічній зоні не виявлено. Стан задовільний.", _bodyLabelStyle);
             }
             else
             {
                 for (int i = 0; i < zs.Wounds.Count; i++)
                 {
                     var w = zs.Wounds[i];
-                    Rect wr = new Rect(diagBox.x + 16, wy, 490, 56);
+                    Rect wr = new Rect(2, wy, 470, 62);
                     GUI.DrawTexture(wr, _texSlotBg);
+                    Color stripeCol = w.Type == WoundType.Bite ? new Color(0.92f, 0.14f, 0.14f, 1f)
+                        : w.Type == WoundType.DeepWound || w.Type == WoundType.BulletWound ? GameConstants.MoodleRed
+                        : w.Type == WoundType.Laceration ? new Color(0.88f, 0.42f, 0.16f, 1f)
+                        : GameConstants.MoodleYellow;
+                    DrawSolidRect(new Rect(wr.x, wr.y, 5f, wr.height), stripeCol);
+
                     string bState = w.Bandage == BandageQuality.SterileBandage ? "Стерильний бинт"
-                        : w.Bandage == BandageQuality.DirtyRag ? "Брудна ганчірка!"
+                        : w.Bandage == BandageQuality.DirtyRag ? "Брудна ганчірка [!]"
                         : "НЕ ПЕРЕВ'ЯЗАНО";
-                    string sutureTxt = w.RequiresSuture ? (w.IsSutured ? " | Шви накладено" : " | ПОТРІБНІ ШВИ!") : "";
-                    GUI.Label(new Rect(wr.x + 10, wr.y + 5, 470, 20),
-                        $"{w.Type.ToUkrainian()} — {bState}{sutureTxt}", _headerLabelStyle);
-                    GUI.Label(new Rect(wr.x + 10, wr.y + 27, 470, 22),
-                        $"Кровотеча: {w.EffectiveBleedMlPerSec:F1} мл/с | Дезінфекція: {(w.IsDisinfected ? "Так" : "Ні")} | Інфекція: {w.LocalInfection:F0}% | Загоєння: {w.HealProgress:F0}%",
+                    string sutureTxt = w.RequiresSuture ? (w.IsSutured ? " | Зашито" : " | ПОТРІБНІ ШВИ!") : "";
+                    string biteHint = w.Type == WoundType.Bite && !w.IsDisinfected ? " [ДЕЗІНФІКУЙТЕ!]" : "";
+                    GUI.Label(new Rect(wr.x + 12, wr.y + 4, 452, 20),
+                        $"{w.Type.ToUkrainian().ToUpper()} — {bState}{sutureTxt}{biteHint}", _headerLabelStyle);
+                    GUI.Label(new Rect(wr.x + 12, wr.y + 26, 452, 32),
+                        $"Кровотеча: {w.EffectiveBleedMlPerSec:F1} мл/с | Дезінфекція: {(w.IsDisinfected ? "Так" : "Ні")}\n" +
+                        $"Локальна інфекція: {w.LocalInfection:F0}% | Загоєння: {w.HealProgress:F0}%",
                         _smallLabelStyle);
-                    wy += 62f;
+                    wy += 68f;
                 }
             }
+            GUI.EndScrollView();
 
             // Surgical & Medical Action Buttons
             float btnY = diagBox.y + 308f;
@@ -956,32 +1019,329 @@ namespace LastBlock.UI
             }
         }
 
-        private void DrawBodyZoneCard(Rect r, BodyZone zone, AnatomicalHealthSystem h)
+        private void DrawBodySilhouetteHitbox(Rect r, BodyZone zone)
+        {
+            if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+            {
+                _selectedBodyZone = zone;
+                _bodyTexRefreshTimer = 0f;
+                AudioManager.Instance?.PlayUi();
+            }
+        }
+
+        private void DrawBodyCalloutTag(Rect r, BodyZone zone, AnatomicalHealthSystem h, Vector2 lineFrom, Vector2 lineTo)
         {
             var status = h.GetZone(zone);
             Color col = GetSeverityColor(status.GetZoneSeverity());
             bool selected = _selectedBodyZone == zone;
 
-            DrawSolidRect(r, new Color(col.r * 0.38f, col.g * 0.38f, col.b * 0.38f, 0.92f));
-            if (selected)
-            {
-                DrawRectOutline(r, Color.white, 2f);
-            }
-            else
-            {
-                DrawRectOutline(r, col, 1f);
-            }
+            // Subtle horizontal/stepped leader line to body part
+            DrawSolidRect(new Rect(Mathf.Min(lineFrom.x, lineTo.x), lineFrom.y, Mathf.Abs(lineTo.x - lineFrom.x), 1f),
+                new Color(col.r, col.g, col.b, selected ? 0.85f : 0.40f));
 
-            string label = $"{zone.ToUkrainian()}\n{status.ZoneHealth:F0}%";
-            if (status.Wounds.Count > 0) label += $"\nРани: {status.Wounds.Count}";
-            if (status.IsFractured) label += "\n[ПЕРЕЛОМ]";
+            DrawSolidRect(r, selected
+                ? new Color(col.r * 0.42f, col.g * 0.42f, col.b * 0.42f, 0.94f)
+                : new Color(0.11f, 0.125f, 0.135f, 0.90f));
+            DrawSolidRect(new Rect(r.x, r.y, 4f, r.height), col);
+            DrawRectOutline(r, selected ? Color.white : new Color(col.r, col.g, col.b, 0.55f), selected ? 1.5f : 1f);
 
-            GUI.Label(new Rect(r.x + 4, r.y + 4, r.width - 8, r.height - 8), label, _smallLabelStyle);
+            string shortName = zone switch
+            {
+                BodyZone.LeftArm => "Л. рука",
+                BodyZone.RightArm => "П. рука",
+                BodyZone.LeftLeg => "Л. нога",
+                BodyZone.RightLeg => "П. нога",
+                _ => zone.ToUkrainian()
+            };
+
+            string tagBadge = GetZoneShortWoundTag(status);
+            string line2 = string.IsNullOrEmpty(tagBadge) ? $"{status.ZoneHealth:F0}% ОК" : $"{status.ZoneHealth:F0}% • {tagBadge}";
+            GUI.Label(new Rect(r.x + 8, r.y + 4, r.width - 10, 18), shortName, _headerLabelStyle);
+            GUI.Label(new Rect(r.x + 8, r.y + 22, r.width - 10, 18), line2, _smallLabelStyle);
+
             if (GUI.Button(r, GUIContent.none, GUIStyle.none))
             {
                 _selectedBodyZone = zone;
+                _bodyTexRefreshTimer = 0f;
                 AudioManager.Instance?.PlayUi();
             }
+        }
+
+        private void DrawLimbOverlayMarker(Vector2 pos, BodyZone zone, AnatomicalHealthSystem h)
+        {
+            var status = h.GetZone(zone);
+            if (status.Wounds.Count == 0 && !status.IsFractured) return;
+
+            bool hasBite = false;
+            bool allBandaged = status.Wounds.Count > 0;
+            for (int i = 0; i < status.Wounds.Count; i++)
+            {
+                if (status.Wounds[i].Type == WoundType.Bite) hasBite = true;
+                if (status.Wounds[i].Bandage == BandageQuality.None) allBandaged = false;
+            }
+
+            float pulse = status.HasOpenBleeding ? (0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * 8f)) : 1f;
+            Color badgeCol = hasBite ? new Color(0.95f, 0.12f, 0.12f, pulse)
+                : status.HasOpenBleeding ? new Color(0.86f, 0.18f, 0.15f, pulse)
+                : status.IsFractured && !status.IsSplinted ? GameConstants.MoodleRed
+                : allBandaged ? new Color(0.86f, 0.88f, 0.84f, 0.92f)
+                : GameConstants.MoodleYellow;
+
+            string symbol = hasBite ? "У" : status.IsFractured ? "П" : allBandaged ? "+" : "!";
+            Rect dot = new Rect(pos.x - 9f, pos.y - 9f, 18f, 18f);
+            DrawSolidRect(dot, badgeCol);
+            DrawRectOutline(dot, Color.black, 1f);
+            GUI.Label(new Rect(dot.x + 4f, dot.y + 1f, 12f, 16f), symbol, _smallLabelStyle);
+        }
+
+        private static string GetZoneShortWoundTag(BodyZoneStatus status)
+        {
+            if (status.IsFractured && !status.IsSplinted) return "ПЕРЕЛОМ";
+            for (int i = 0; i < status.Wounds.Count; i++)
+                if (status.Wounds[i].Type == WoundType.Bite) return "УКУС!";
+            if (status.HasOpenBleeding) return "КРОВ";
+            if (status.Wounds.Count > 0) return status.Wounds[0].Type switch
+            {
+                WoundType.DeepWound => "ГЛИБ.",
+                WoundType.Laceration => "РВАНА",
+                WoundType.Scratch => "ПОДР.",
+                _ => $"РАНИ:{status.Wounds.Count}"
+            };
+            if (status.IsFractured) return "ШИНА";
+            return string.Empty;
+        }
+
+        private void EnsureBodySilhouetteMasks()
+        {
+            if (_bodyZoneMask != null && _bodySilhouetteTex != null) return;
+
+            _bodySilhouetteTex = new Texture2D(BodyTexW, BodyTexH, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            _bodyZoneMask = new sbyte[BodyTexW * BodyTexH];
+            _bodyShadeMask = new byte[BodyTexW * BodyTexH];
+            _bodyOutlineMask = new bool[BodyTexW * BodyTexH];
+            _bodyPixels = new Color32[BodyTexW * BodyTexH];
+
+            for (int y = 0; y < BodyTexH; y++)
+            {
+                float v = 1f - (y / (float)(BodyTexH - 1)); // 0 = top of head, 1 = bottom of feet
+                for (int x = 0; x < BodyTexW; x++)
+                {
+                    float u = (x / (float)(BodyTexW - 1)) * 2f - 1f; // -1..+1
+                    int idx = y * BodyTexW + x;
+                    EvaluateAnatomicalSilhouette(u, v, out sbyte zoneId, out float sdf);
+
+                    if (sdf <= 0f)
+                    {
+                        _bodyZoneMask[idx] = zoneId;
+                        float depth = Mathf.Clamp01(-sdf * 18f);
+                        float directionalLight = Mathf.Clamp01(0.76f - u * 0.22f - (v - 0.35f) * 0.14f);
+                        float contour = 0.56f + 0.44f * Mathf.Sqrt(depth);
+
+                        // Subtle anatomical muscle / rib / joint definition
+                        float detail = 1f;
+                        if (zoneId == (sbyte)BodyZone.Torso)
+                        {
+                            float sternum = Mathf.Exp(-Mathf.Pow(u * 26f, 2f)) * (v > 0.23f && v < 0.44f ? 0.10f : 0f);
+                            float pec = Mathf.Exp(-Mathf.Pow((v - 0.295f) * 48f, 2f)) * (Mathf.Abs(u) < 0.14f ? 0.08f : 0f);
+                            float collar = Mathf.Exp(-Mathf.Pow((v - 0.215f + Mathf.Abs(u) * 0.06f) * 65f, 2f)) * (Mathf.Abs(u) < 0.17f ? 0.08f : 0f);
+                            detail -= (sternum + pec + collar);
+                        }
+                        else if (zoneId == (sbyte)BodyZone.Head)
+                        {
+                            float neckShadow = Mathf.Exp(-Mathf.Pow((v - 0.158f) * 52f, 2f)) * 0.14f;
+                            detail -= neckShadow;
+                        }
+                        else if (zoneId == (sbyte)BodyZone.LeftLeg || zoneId == (sbyte)BodyZone.RightLeg)
+                        {
+                            float knee = Mathf.Exp(-Mathf.Pow((v - 0.695f) * 42f, 2f)) * 0.09f;
+                            detail -= knee;
+                        }
+
+                        float shade = Mathf.Clamp01(contour * directionalLight * detail);
+                        _bodyShadeMask[idx] = (byte)Mathf.RoundToInt(shade * 255f);
+                        _bodyOutlineMask[idx] = sdf > -0.015f;
+                    }
+                    else
+                    {
+                        _bodyZoneMask[idx] = -1;
+                        _bodyShadeMask[idx] = 0;
+                        _bodyOutlineMask[idx] = false;
+                    }
+                }
+            }
+        }
+
+        private static void EvaluateAnatomicalSilhouette(float u, float v, out sbyte zoneId, out float bestSdf)
+        {
+            float dHead = SdfSmoothUnion(
+                SdfEllipse(u, v, 0f, 0.082f, 0.132f, 0.064f),
+                SdfEllipse(u, v, 0f, 0.122f, 0.098f, 0.044f), 0.018f);
+            dHead = Mathf.Min(dHead, SdfEllipse(Mathf.Abs(u), v, 0.128f, 0.092f, 0.022f, 0.024f));
+            float dNeck = SdfCapsule(u, v, 0f, 0.148f, 0f, 0.194f, 0.060f);
+            dHead = SdfSmoothUnion(dHead, dNeck, 0.014f);
+
+            float dShoulders = SdfCapsule(u, v, -0.22f, 0.218f, 0.22f, 0.218f, 0.048f);
+            float dChest = SdfTaperedCapsule(u, v, 0f, 0.232f, 0f, 0.375f, 0.205f, 0.155f);
+            float dPelvis = SdfTaperedCapsule(u, v, 0f, 0.375f, 0f, 0.488f, 0.155f, 0.188f);
+            float dTorso = SdfSmoothUnion(SdfSmoothUnion(dShoulders, dChest, 0.022f), dPelvis, 0.022f);
+
+            // Arms (slightly angled outward in relaxed anatomical standing pose)
+            float dLArm = EvaluateArmSdf(u, v, -1f);
+            float dRArm = EvaluateArmSdf(u, v, 1f);
+
+            // Legs (natural stance with slight gap between thighs and calves)
+            float dLLeg = EvaluateLegSdf(u, v, -1f);
+            float dRLeg = EvaluateLegSdf(u, v, 1f);
+
+            bestSdf = dHead;
+            zoneId = (sbyte)BodyZone.Head;
+
+            if (dTorso < bestSdf) { bestSdf = dTorso; zoneId = (sbyte)BodyZone.Torso; }
+            if (dLArm < bestSdf) { bestSdf = dLArm; zoneId = (sbyte)BodyZone.LeftArm; }
+            if (dRArm < bestSdf) { bestSdf = dRArm; zoneId = (sbyte)BodyZone.RightArm; }
+            if (dLLeg < bestSdf) { bestSdf = dLLeg; zoneId = (sbyte)BodyZone.LeftLeg; }
+            if (dRLeg < bestSdf) { bestSdf = dRLeg; zoneId = (sbyte)BodyZone.RightLeg; }
+
+            // Clean anatomical cut boundaries between adjacent zones
+            if (bestSdf <= 0f)
+            {
+                if (v < 0.190f) zoneId = (sbyte)BodyZone.Head;
+                else if (v >= 0.495f) zoneId = u < 0f ? (sbyte)BodyZone.LeftLeg : (sbyte)BodyZone.RightLeg;
+                else if (Mathf.Abs(u) > 0.218f && v >= 0.190f && v <= 0.62f)
+                    zoneId = u < 0f ? (sbyte)BodyZone.LeftArm : (sbyte)BodyZone.RightArm;
+            }
+        }
+
+        private static float EvaluateArmSdf(float u, float v, float side)
+        {
+            float su = u * side; // positive on active arm side
+            float deltoid = SdfEllipse(su, v, 0.258f, 0.238f, 0.072f, 0.048f);
+            float upper = SdfTaperedCapsule(su, v, 0.275f, 0.245f, 0.348f, 0.382f, 0.062f, 0.050f);
+            float forearm = SdfTaperedCapsule(su, v, 0.348f, 0.382f, 0.415f, 0.515f, 0.049f, 0.036f);
+            float hand = SdfEllipse(su, v, 0.432f, 0.552f, 0.042f, 0.044f);
+            float thumb = SdfCapsule(su, v, 0.402f, 0.532f, 0.376f, 0.558f, 0.016f);
+            float arm = SdfSmoothUnion(SdfSmoothUnion(deltoid, upper, 0.015f), forearm, 0.012f);
+            return SdfSmoothUnion(arm, SdfSmoothUnion(hand, thumb, 0.008f), 0.010f);
+        }
+
+        private static float EvaluateLegSdf(float u, float v, float side)
+        {
+            float su = u * side;
+            float thigh = SdfTaperedCapsule(su, v, 0.106f, 0.485f, 0.128f, 0.695f, 0.088f, 0.064f);
+            float calf = SdfTaperedCapsule(su, v, 0.128f, 0.695f, 0.136f, 0.905f, 0.062f, 0.040f);
+            float calfMuscle = SdfEllipse(su, v, 0.140f, 0.768f, 0.058f, 0.052f);
+            float foot = SdfTaperedCapsule(su, v, 0.136f, 0.912f, 0.172f, 0.955f, 0.040f, 0.032f);
+            float leg = SdfSmoothUnion(thigh, SdfSmoothUnion(calf, calfMuscle, 0.016f), 0.015f);
+            return SdfSmoothUnion(leg, foot, 0.012f);
+        }
+
+        private static float SdfEllipse(float x, float y, float cx, float cy, float rx, float ry)
+        {
+            float dx = (x - cx) / rx;
+            float dy = (y - cy) / ry;
+            float k = Mathf.Sqrt(dx * dx + dy * dy);
+            return (k - 1f) * Mathf.Min(rx, ry);
+        }
+
+        private static float SdfCapsule(float x, float y, float ax, float ay, float bx, float by, float r)
+        {
+            float pax = x - ax, pay = y - ay;
+            float bax = bx - ax, bay = by - ay;
+            float h = Mathf.Clamp01((pax * bax + pay * bay) / Mathf.Max(0.00001f, bax * bax + bay * bay));
+            float dx = pax - bax * h;
+            float dy = pay - bay * h;
+            return Mathf.Sqrt(dx * dx + dy * dy) - r;
+        }
+
+        private static float SdfTaperedCapsule(float x, float y, float ax, float ay, float bx, float by, float rA, float rB)
+        {
+            float pax = x - ax, pay = y - ay;
+            float bax = bx - ax, bay = by - ay;
+            float h = Mathf.Clamp01((pax * bax + pay * bay) / Mathf.Max(0.00001f, bax * bax + bay * bay));
+            float dx = pax - bax * h;
+            float dy = pay - bay * h;
+            return Mathf.Sqrt(dx * dx + dy * dy) - Mathf.Lerp(rA, rB, h);
+        }
+
+        private static float SdfSmoothUnion(float d1, float d2, float k)
+        {
+            float h = Mathf.Clamp01(0.5f + 0.5f * (d2 - d1) / k);
+            return Mathf.Lerp(d2, d1, h) - k * h * (1f - h);
+        }
+
+        private void UpdateBodySilhouetteTexture(AnatomicalHealthSystem h)
+        {
+            EnsureBodySilhouetteMasks();
+            _bodyTexRefreshTimer -= Time.unscaledDeltaTime;
+            if (_bodyTexRefreshTimer > 0f) return;
+            _bodyTexRefreshTimer = 0.08f;
+
+            var zoneBaseColors = new Color[6];
+            float pulse = 0.84f + 0.16f * Mathf.Sin(Time.unscaledTime * 6.5f);
+            for (int z = 0; z < 6; z++)
+            {
+                var status = h.GetZone((BodyZone)z);
+                MoodleSeverity sev = status.GetZoneSeverity();
+                Color c = sev switch
+                {
+                    MoodleSeverity.Red => new Color(0.84f * pulse, 0.20f, 0.17f, 1f),
+                    MoodleSeverity.Yellow => new Color(0.84f, 0.60f, 0.20f, 1f),
+                    _ => new Color(0.36f, 0.58f, 0.34f, 1f)
+                };
+                if ((BodyZone)z == _selectedBodyZone)
+                {
+                    c = Color.Lerp(c, Color.white, 0.18f);
+                }
+                zoneBaseColors[z] = c;
+            }
+
+            sbyte selId = (sbyte)_selectedBodyZone;
+            for (int y = 0; y < BodyTexH; y++)
+            {
+                for (int x = 0; x < BodyTexW; x++)
+                {
+                    int idx = y * BodyTexW + x;
+                    sbyte zid = _bodyZoneMask[idx];
+                    if (zid < 0)
+                    {
+                        _bodyPixels[idx] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    // Detect inter-zone seam or outer edge for crisp clinical anatomy outline
+                    bool isSeam = _bodyOutlineMask[idx];
+                    if (!isSeam && x > 0 && x < BodyTexW - 1 && y > 0 && y < BodyTexH - 1)
+                    {
+                        if (_bodyZoneMask[idx - 1] != zid || _bodyZoneMask[idx + 1] != zid ||
+                            _bodyZoneMask[idx - BodyTexW] != zid || _bodyZoneMask[idx + BodyTexW] != zid)
+                        {
+                            isSeam = true;
+                        }
+                    }
+
+                    if (isSeam)
+                    {
+                        _bodyPixels[idx] = zid == selId
+                            ? new Color32(246, 248, 240, 255)
+                            : new Color32(18, 22, 24, 245);
+                        continue;
+                    }
+
+                    float shade = _bodyShadeMask[idx] / 255f;
+                    Color baseCol = zoneBaseColors[zid];
+                    byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(baseCol.r * shade * 255f), 0, 255);
+                    byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(baseCol.g * shade * 255f), 0, 255);
+                    byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(baseCol.b * shade * 255f), 0, 255);
+                    _bodyPixels[idx] = new Color32(r, g, b, 248);
+                }
+            }
+
+            _bodySilhouetteTex.SetPixels32(_bodyPixels);
+            _bodySilhouetteTex.Apply();
         }
 
         // ====================================================================
@@ -1541,6 +1901,16 @@ namespace LastBlock.UI
                     else if (cell.BuildingId >= 0)
                     {
                         col = new Color(0.36f, 0.34f, 0.28f, 1f);
+                    }
+                    else if (cell.IsWater || cell.Surface == SurfaceType.Water)
+                    {
+                        col = cell.IsDeepWater
+                            ? new Color(0.09f, 0.24f, 0.44f, 1f)
+                            : new Color(0.17f, 0.42f, 0.62f, 1f);
+                    }
+                    else if (cell.Surface == SurfaceType.WoodFloor)
+                    {
+                        col = new Color(0.46f, 0.34f, 0.22f, 1f);
                     }
                     else if (cell.Surface == SurfaceType.Asphalt || cell.Surface == SurfaceType.Concrete)
                     {

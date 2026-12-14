@@ -231,7 +231,9 @@ namespace LastBlock.Tests
             var waterCell = grid.GetCell(5, 5);
             waterCell.Surface = SurfaceType.Water;
             waterCell.IsWater = true;
-            Assert.IsFalse(waterCell.IsWalkableForPlayer, "Deep/shallow water cells must block walking unless bridged.");
+            waterCell.IsDeepWater = true;
+            Assert.IsTrue(waterCell.IsWalkableForPlayer, "River/lake water cells must allow slow wading across.");
+            Assert.IsFalse(waterCell.CanPlaceDeployable, "Campfires and traps must not be placed inside water cells.");
             Assert.IsFalse(waterCell.CurrentlyBlocksVision, "Water cells must not block FoV line-of-sight.");
 
             if (!CanInstantiateUnityGameObjects())
@@ -242,6 +244,25 @@ namespace LastBlock.Tests
             var health = pGo.AddComponent<AnatomicalHealthSystem>();
             inv.ClearInventory();
             health.ResetFullHealth();
+
+            // Verify zombie Bite wound immediately contaminates limb & can be found for disinfection
+            health.ApplyAnatomicalDamage(BodyZone.LeftArm, 18f, WoundType.Bite, false);
+            var arm = health.GetZone(BodyZone.LeftArm);
+            Assert.AreEqual(1, arm.Wounds.Count);
+            Assert.AreEqual(WoundType.Bite, arm.Wounds[0].Type);
+            Assert.Greater(arm.MaxLocalInfection, 20f, "Zombie bite must immediately introduce local wound infection.");
+            Assert.AreEqual(BodyZone.LeftArm, health.FindMostUrgentUndisinfectedZone());
+            health.ResetFullHealth();
+
+            // Verify RoofCutawayController reveals roof when peeking through window/open door
+            var roofGo = new GameObject("TestRoof");
+            var roof = roofGo.AddComponent<RoofCutawayController>();
+            roof.SetRevealed(inside: false, peeking: true, instant: true);
+            Assert.IsFalse(roof.IsPlayerInside);
+            Assert.IsTrue(roof.IsPlayerPeeking);
+            Assert.IsTrue(roof.IsRoofRevealed);
+            Assert.AreEqual(0f, roof.CurrentAlpha, 0.01f);
+            UnityEngine.Object.DestroyImmediate(roofGo);
 
             // Craft improvised stone hammer & verify it satisfies hammer requirement
             inv.TryAddItem(ItemInstance.Create("wood_branch", 1));

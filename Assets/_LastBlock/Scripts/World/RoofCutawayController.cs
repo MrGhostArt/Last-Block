@@ -14,8 +14,11 @@ namespace LastBlock.World
         private readonly List<SpriteRenderer> _roofRenderers = new List<SpriteRenderer>();
         private float _currentAlpha = 1f;
         private bool _playerInside;
+        private bool _playerPeeking;
 
         public bool IsPlayerInside => _playerInside;
+        public bool IsPlayerPeeking => _playerPeeking;
+        public bool IsRoofRevealed => _playerInside || _playerPeeking;
         public float CurrentAlpha => _currentAlpha;
 
         public void RegisterRoofTileRenderer(SpriteRenderer sr)
@@ -26,17 +29,23 @@ namespace LastBlock.World
 
         public void SetPlayerInside(bool inside, bool instant = false)
         {
+            SetRevealed(inside, false, instant);
+        }
+
+        public void SetRevealed(bool inside, bool peeking, bool instant = false)
+        {
             _playerInside = inside;
+            _playerPeeking = !inside && peeking;
             if (instant)
             {
-                _currentAlpha = inside ? 0f : 1f;
+                _currentAlpha = IsRoofRevealed ? 0f : 1f;
                 ApplyAlpha(_currentAlpha);
             }
         }
 
         private void Update()
         {
-            float target = _playerInside ? 0f : 1f;
+            float target = IsRoofRevealed ? 0f : 1f;
             if (Mathf.Approximately(_currentAlpha, target)) return;
 
             _currentAlpha = Mathf.MoveTowards(_currentAlpha, target, Time.deltaTime * 6.5f);

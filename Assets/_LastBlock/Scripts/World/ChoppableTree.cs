@@ -22,6 +22,7 @@ namespace LastBlock.World
         private BoxCollider2D _col;
         private Vector3 _baseLocalPos;
         private bool _basePosCaptured;
+        private float _nextChopTime;
 
         public void BindGrid(WorldGrid grid)
         {
@@ -62,6 +63,9 @@ namespace LastBlock.World
             if (IsChopped || player == null || player.Inventory == null || player.Health == null)
                 return false;
 
+            if (Time.time < _nextChopTime)
+                return false;
+
             if (!CraftingSystem.HasAnyWorkingTool(player.Inventory, "axe|stone_axe", out var axeTool) || axeTool == null)
             {
                 GameEvents.RaiseToast("Щоб зрубати дерево, потрібна Пожежна або Імпровізована кам'яна сокира!", MoodleSeverity.Yellow);
@@ -76,6 +80,7 @@ namespace LastBlock.World
                 return false;
             }
 
+            _nextChopTime = Time.time + (isFireAxe ? 0.65f : 0.72f);
             float chopDamage = isFireAxe ? 34f : 24f;
             float toolWear = isFireAxe ? 4.5f : 7.5f;
             ApplyAxeHitInternal(player.Inventory, axeTool, chopDamage, toolWear);
@@ -108,7 +113,7 @@ namespace LastBlock.World
             }
 
             TreeHealth -= chopDamage;
-            AudioManager.Instance?.PlayAtPosition("barricade_hammer", transform.position, 0.80f, 22f, 0.88f);
+            AudioManager.Instance?.PlayAtPosition("barricade_hammer", transform.position, 0.80f, 22f, 0.08f);
             AcousticSystem.Instance?.EmitSound(transform.position, 14.5f, "Рубка дерева", true);
 
             if (TreeHealth > 0f)

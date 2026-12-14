@@ -456,6 +456,10 @@ namespace LastBlock.AI
                     : (CurrentState == ZombieState.InvestigateSound || CurrentState == ZombieState.InvestigateLight) ? 0.80f
                     : 1.0f;
 
+                var standingCell = _grid != null ? _grid.GetCellAtWorld(myPos) : null;
+                if (standingCell != null && standingCell.IsWater)
+                    speedMult *= standingCell.IsDeepWater ? 0.42f : 0.56f;
+
                 float moveSpd = MoveSpeed * speedMult;
                 _rb.linearVelocity = dir * moveSpd;
                 _stridePhase += fdt * moveSpd * (Archetype == ZombieArchetype.Sprinter ? 5.8f : 4.2f);

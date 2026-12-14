@@ -228,7 +228,7 @@ namespace LastBlock.World
                     var filledCan = ItemInstance.Create("fuel_can", 1);
                     if (!inv.TryAddItem(filledCan))
                         GroundLootDrop.Spawn((Vector2)transform.position + Vector2.down * 0.5f, filledCan);
-                    AudioManager.Instance?.PlayAtPosition("drink_water", transform.position, 0.72f, 14f, 0.80f);
+                    AudioManager.Instance?.PlayAtPosition("drink_water", transform.position, 0.72f, 14f, 0.08f);
                     AcousticSystem.Instance?.EmitSound(transform.position, 6.5f, "Насос паливної колонки", true);
                     GameEvents.RaiseToast("Порожню каністру повністю заправлено бензином з АЗС!", MoodleSeverity.Green);
                     break;

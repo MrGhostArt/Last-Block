@@ -27,6 +27,7 @@ namespace LastBlock.Player
                     WoundType.Laceration => 7.5f,
                     WoundType.DeepWound => 15.5f,
                     WoundType.BulletWound => 18.5f,
+                    WoundType.Bite => 12.5f,
                     _ => 4.0f
                 };
 
@@ -56,6 +57,7 @@ namespace LastBlock.Player
                     WoundType.Laceration => 15f,
                     WoundType.DeepWound => 28f,
                     WoundType.BulletWound => 34f,
+                    WoundType.Bite => 26f,
                     _ => 8f
                 };
                 if (Bandage != BandageQuality.None) p *= 0.7f;
@@ -384,7 +386,7 @@ namespace LastBlock.Player
                 Bandage = BandageQuality.None,
                 IsSutured = false,
                 IsDisinfected = false,
-                LocalInfection = 0f,
+                LocalInfection = woundType == WoundType.Bite ? 28f : 0f,
                 HealProgress = 0f
             };
             status.Wounds.Add(wound);
@@ -405,7 +407,10 @@ namespace LastBlock.Player
 
             Pain = Mathf.Min(100f, Pain + wound.BasePainContribution);
             GameEvents.RaisePlayerWounded(zone, woundType);
-            GameEvents.RaiseToast($"Поранення ({zone.ToUkrainian()}): {woundType.ToUkrainian()}!", MoodleSeverity.Red);
+            string woundToast = woundType == WoundType.Bite
+                ? $"УКУС ({zone.ToUkrainian()})! Терміново продезінфікуйте й прийміть антибіотики!"
+                : $"Поранення ({zone.ToUkrainian()}): {woundType.ToUkrainian()}!";
+            GameEvents.RaiseToast(woundToast, MoodleSeverity.Red);
 
             CheckDeathConditions();
             GameEvents.RaiseHealthChanged();
@@ -665,9 +670,40 @@ namespace LastBlock.Player
         }
 
         /// <summary>
+        /// Finds the highest-priority body zone needing antiseptic/herbal disinfection (even if already bandaged).
+        /// </summary>
+        public BodyZone? FindMostUrgentUndisinfectedZone()
+        {
+            EnsureZones();
+            BodyZone? best = null;
+            float bestScore = 0f;
+            foreach (var kvp in _zones)
+            {
+                var z = kvp.Value;
+                float score = 0f;
+                for (int i = 0; i < z.Wounds.Count; i++)
+                {
+                    var w = z.Wounds[i];
+                    if (!w.IsDisinfected || w.LocalInfection > 0.5f)
+                    {
+                        float wScore = 10f + w.LocalInfection * 2f + w.EffectiveBleedMlPerSec * 3f;
+                        if (w.Type == WoundType.Bite) wScore += 40f;
+                        score += wScore;
+                    }
+                }
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = kvp.Key;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
         /// Continuous physiological simulation tick.
         /// </summary>
-        public void SimulateTick(float dt, bool isMoving, MoveStance stance, bool isIndoors, bool isNearHeat, WeatherType weather)
+        public void SimulateTick(float dt, bool isMoving, MoveStance stance, bool isIndoors, bool isNearHeat, WeatherType weather, bool isInWater = false, bool isInDeepWater = false)
         {
             if (IsDead || dt <= 0f) return;
             EnsureZones();
@@ -696,7 +732,12 @@ namespace LastBlock.Player
 
             // 3. Thermoregulation & Wetness
             bool rainingOutdoors = !isIndoors && (weather == WeatherType.LightRain || weather == WeatherType.ColdStorm);
-            if (rainingOutdoors)
+            if (isInWater)
+            {
+                float wadeWetRate = isInDeepWater ? 20.0f : 12.0f;
+                ClothingWetness = Mathf.Min(100f, ClothingWetness + dt * wadeWetRate);
+            }
+            else if (rainingOutdoors)
             {
                 float wetRate = weather == WeatherType.ColdStorm ? 4.2f : 2.0f;
                 ClothingWetness = Mathf.Min(100f, ClothingWetness + dt * wetRate);
@@ -715,6 +756,7 @@ namespace LastBlock.Player
                 else if (weather == WeatherType.LightRain) targetBodyTemp -= 1.2f;
                 else targetBodyTemp -= 0.3f;
             }
+            if (isInWater) targetBodyTemp -= isInDeepWater ? 1.4f : 0.8f;
             targetBodyTemp -= (ClothingWetness / 100f) * 1.8f;
             if (SystemicSepsis > 35f) targetBodyTemp += 1.9f; // Sepsis fever!
 
@@ -749,13 +791,19 @@ namespace LastBlock.Player
                     targetPain += w.BasePainContribution;
 
                     // Infection growth vs disinfection/antibiotics
+                    bool isBite = w.Type == WoundType.Bite;
                     if (w.Bandage == BandageQuality.DirtyRag && !w.IsDisinfected)
                     {
-                        w.LocalInfection = Mathf.Min(100f, w.LocalInfection + dt * 1.35f);
+                        w.LocalInfection = Mathf.Min(100f, w.LocalInfection + dt * (isBite ? 2.25f : 1.35f));
                     }
                     else if (w.Bandage == BandageQuality.None && !w.IsDisinfected)
                     {
-                        w.LocalInfection = Mathf.Min(100f, w.LocalInfection + dt * 0.45f);
+                        w.LocalInfection = Mathf.Min(100f, w.LocalInfection + dt * (isBite ? 1.65f : 0.45f));
+                    }
+                    else if (isBite && !w.IsDisinfected && AntibioticShield <= 5f)
+                    {
+                        // Zombie bite keeps festering slowly even under a bandage until disinfected or treated with antibiotics!
+                        w.LocalInfection = Mathf.Min(100f, w.LocalInfection + dt * 0.65f);
                     }
                     else if (w.IsDisinfected || AntibioticShield > 5f)
                     {
