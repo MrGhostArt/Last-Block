@@ -1365,11 +1365,27 @@ namespace LastBlock.Player
             if (eq?.Definition != null)
             {
                 if (eq.Definition.Category == ItemCategory.MeleeWeapon)
-                    spriteKey = (eq.ItemId == "axe" || eq.ItemId == "stone_axe") ? "Entities/player_axe" : "Entities/player_melee";
+                {
+                    spriteKey = (eq.ItemId == "axe" || eq.ItemId == "stone_axe") ? "Entities/player_axe"
+                        : (eq.ItemId == "hammer" || eq.ItemId == "stone_hammer") ? "Entities/player_hammer"
+                        : (eq.ItemId == "hoe" || eq.ItemId == "garden_hoe") ? "Entities/player_hoe"
+                        : "Entities/player_melee";
+                }
                 else if (eq.Definition.Category == ItemCategory.RangedWeapon)
+                {
                     spriteKey = eq.ItemId == "pistol" ? "Entities/player_pistol"
                         : eq.ItemId == "shotgun" ? "Entities/player_shotgun"
                         : "Entities/player_rifle";
+                }
+                else if (eq.Definition.Category == ItemCategory.Tool)
+                {
+                    if (eq.ItemId == "fishing_rod")
+                        spriteKey = "Entities/player_fishing_rod";
+                    else if (eq.ItemId == "hoe" || eq.ItemId == "garden_hoe")
+                        spriteKey = "Entities/player_hoe";
+                    else if (eq.ItemId == "hammer" || eq.ItemId == "stone_hammer")
+                        spriteKey = "Entities/player_hammer";
+                }
             }
             _sr.sprite = SpriteRegistry.GetSprite(spriteKey);
         }
