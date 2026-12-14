@@ -32,6 +32,28 @@ namespace LastBlock.Editor
         {
             EditorApplication.delayCall += AutoUpgradeExistingPaletteMaterial;
             EditorApplication.delayCall += AutoRepairDefaultBuildingZonesInScene;
+            EditorApplication.delayCall += AutoInstallSurvivalExpansionIfMissing;
+        }
+
+        private static void AutoInstallSurvivalExpansionIfMissing()
+        {
+            if (Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            var city = Object.FindAnyObjectByType<CityGenerator>();
+            var template = city != null ? city.FindAuthoredTemplate() : null;
+            if (template == null) return;
+
+            bool hasGasStation = template.Find("1_Buildings_Zones/Building_9_GasStation") != null;
+            bool hasFuelPumpPrefab = File.Exists($"{LevelPrefabsDir}/LD_Station_FuelPump.prefab");
+            if (!hasGasStation)
+            {
+                InstallGasStationWaterAndForagingTemplate();
+            }
+            else if (!hasFuelPumpPrefab)
+            {
+                EnsureNewSpriteTextureImporters();
+                EnsureAllTileAssetsAndPalette();
+                GenerateLevelDesignPrefabs();
+            }
         }
 
         private static void AutoRepairDefaultBuildingZonesInScene()
@@ -240,6 +262,8 @@ namespace LastBlock.Editor
                                     go.GetComponent<WorldStation>() != null ||
                                     go.GetComponent<StreetLampMarker>() != null ||
                                     go.GetComponent<SurfaceHazardMarker>() != null ||
+                                    go.GetComponent<ForageableNode>() != null ||
+                                    go.GetComponent<ChoppableTree>() != null ||
                                     go.GetComponent<ZombieSpawnMarker>() != null ||
                                     go.GetComponent<PlayerSpawnMarker>() != null ||
                                     go.GetComponent<BedRestInteractable>() != null;
@@ -630,6 +654,13 @@ namespace LastBlock.Editor
             }
 
             if (n.Contains("PineTree")) return "World/prop_tree_pine";
+            if (n.Contains("TreeStump") || n.Contains("Stump")) return "World/prop_tree_stump";
+            if (n.Contains("Reeds")) return "World/prop_reeds";
+            if (n.Contains("BerryBush")) return "World/prop_berry_bush_full";
+            if (n.Contains("Deadwood")) return "World/prop_deadwood";
+            if (n.Contains("SharpStones")) return "World/prop_sharp_stones";
+            if (n.Contains("Mushrooms")) return "World/prop_mushrooms";
+            if (n.Contains("Herbs")) return "World/prop_herbs";
             if (n.Contains("Bush")) return "World/prop_bush";
             if (n.Contains("Streetlamp") || go.GetComponent<StreetLampMarker>() != null) return "World/prop_streetlamp";
             if (n.Contains("Bed") || go.GetComponent<BedRestInteractable>() != null) return "World/prop_bed";
@@ -654,6 +685,7 @@ namespace LastBlock.Editor
                 return station.Kind switch
                 {
                     StationKind.PortableGenerator => "World/prop_generator",
+                    StationKind.FuelPump => "World/prop_fuel_pump",
                     StationKind.WaterSink => "World/prop_sink",
                     StationKind.RainBarrel => "World/prop_rain_barrel",
                     StationKind.Campfire => station.IsActive ? "World/prop_campfire_on" : "World/prop_campfire_off",
@@ -825,8 +857,8 @@ namespace LastBlock.Editor
             moved += MoveMatchingTiles(ground, walls, key => key.Contains("wall_"));
             moved += MoveMatchingTiles(floor, walls, key => key.Contains("wall_"));
             // Move non-wall terrain/floor accidentally painted on WallsTilemap down to Floor/Ground
-            moved += MoveMatchingTiles(walls, floor, key => key.Contains("floor") || key.Contains("creaky"));
-            moved += MoveMatchingTiles(walls, ground, key => key.Contains("grass") || key.Contains("asphalt") || key.Contains("road") || key.Contains("dirt") || key.Contains("sidewalk"));
+            moved += MoveMatchingTiles(walls, floor, key => key.Contains("floor") || key.Contains("creaky") || key.Contains("wood_bridge"));
+            moved += MoveMatchingTiles(walls, ground, key => key.Contains("grass") || key.Contains("asphalt") || key.Contains("road") || key.Contains("dirt") || key.Contains("sidewalk") || key.Contains("water_") || key.Contains("sand_bank"));
             return moved;
         }
 
@@ -910,14 +942,80 @@ namespace LastBlock.Editor
             }
         }
 
+        public static void EnsureNewSpriteTextureImporters()
+        {
+            string[] newSpritePaths =
+            {
+                "Assets/Resources/Sprites/Tiles/tile_water_deep.png",
+                "Assets/Resources/Sprites/Tiles/tile_water_shallow.png",
+                "Assets/Resources/Sprites/Tiles/tile_sand_bank.png",
+                "Assets/Resources/Sprites/Tiles/tile_wood_bridge.png",
+                "Assets/Resources/Sprites/World/prop_fuel_pump.png",
+                "Assets/Resources/Sprites/World/prop_tree_stump.png",
+                "Assets/Resources/Sprites/World/prop_berry_bush_full.png",
+                "Assets/Resources/Sprites/World/prop_berry_bush_empty.png",
+                "Assets/Resources/Sprites/World/prop_mushrooms.png",
+                "Assets/Resources/Sprites/World/prop_herbs.png",
+                "Assets/Resources/Sprites/World/prop_deadwood.png",
+                "Assets/Resources/Sprites/World/prop_sharp_stones.png",
+                "Assets/Resources/Sprites/World/prop_reeds.png",
+                "Assets/Resources/Sprites/Icons/icon_empty_fuel_can.png",
+                "Assets/Resources/Sprites/Icons/icon_hammer.png",
+                "Assets/Resources/Sprites/Icons/icon_stone_hammer.png",
+                "Assets/Resources/Sprites/Icons/icon_stone_axe.png",
+                "Assets/Resources/Sprites/Icons/icon_fishing_rod.png",
+                "Assets/Resources/Sprites/Icons/icon_raw_fish.png",
+                "Assets/Resources/Sprites/Icons/icon_cooked_fish.png",
+                "Assets/Resources/Sprites/Icons/icon_berries.png",
+                "Assets/Resources/Sprites/Icons/icon_mushroom.png",
+                "Assets/Resources/Sprites/Icons/icon_cooked_mushroom.png",
+                "Assets/Resources/Sprites/Icons/icon_herbs.png",
+                "Assets/Resources/Sprites/Icons/icon_herbal_poultice.png",
+                "Assets/Resources/Sprites/Icons/icon_wood_branch.png",
+                "Assets/Resources/Sprites/Icons/icon_sharp_stone.png"
+            };
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            for (int i = 0; i < newSpritePaths.Length; i++)
+            {
+                var importer = AssetImporter.GetAtPath(newSpritePaths[i]) as TextureImporter;
+                if (importer == null) continue;
+
+                bool changed = false;
+                if (importer.textureType != TextureImporterType.Sprite) { importer.textureType = TextureImporterType.Sprite; changed = true; }
+                if (importer.spriteImportMode != SpriteImportMode.Single) { importer.spriteImportMode = SpriteImportMode.Single; changed = true; }
+                if (Mathf.Abs(importer.spritePixelsPerUnit - 32f) > 0.01f) { importer.spritePixelsPerUnit = 32f; changed = true; }
+                if (importer.filterMode != FilterMode.Point) { importer.filterMode = FilterMode.Point; changed = true; }
+                if (importer.textureCompression != TextureImporterCompression.Uncompressed) { importer.textureCompression = TextureImporterCompression.Uncompressed; changed = true; }
+                if (!importer.isReadable) { importer.isReadable = true; changed = true; }
+
+                TextureImporterSettings tis = new TextureImporterSettings();
+                importer.ReadTextureSettings(tis);
+                if (tis.spriteMeshType != SpriteMeshType.FullRect)
+                {
+                    tis.spriteMeshType = SpriteMeshType.FullRect;
+                    importer.SetTextureSettings(tis);
+                    changed = true;
+                }
+
+                if (changed)
+                    importer.SaveAndReimport();
+            }
+
+            SpriteRegistry.ClearCache();
+        }
+
         public static void EnsureAllTileAssetsAndPalette()
         {
+            EnsureNewSpriteTextureImporters();
             Directory.CreateDirectory(TilesDir);
 
             string[] allTileNames =
             {
                 "tile_grass", "tile_grass_2", "tile_grass_3", "tile_grass_flowers",
-                "tile_dirt", "tile_dirt_2",
+                "tile_dirt", "tile_dirt_2", "tile_sand_bank",
+                "tile_water_deep", "tile_water_shallow", "tile_wood_bridge",
                 "tile_asphalt", "tile_asphalt_2", "tile_asphalt_cracked",
                 "tile_road_line", "tile_road_crosswalk",
                 "tile_sidewalk", "tile_sidewalk_cracked",
@@ -982,6 +1080,8 @@ namespace LastBlock.Editor
 
                     tm.ClearAllTiles();
 
+                    // Row 5: Water, Shore & Wooden Bridges / Piers
+                    PaintPaletteRow(tm, 5, new[] { "tile_water_deep", "tile_water_shallow", "tile_sand_bank", "tile_wood_bridge" });
                     // Row 4: Walls
                     PaintPaletteRow(tm, 4, new[] { "wall_brick", "wall_concrete", "wall_wood" });
                     // Row 3: Interior Floors
@@ -1049,6 +1149,7 @@ namespace LastBlock.Editor
 
             // 4. Survival Stations & Lighting
             CreateStationPrefab("LD_Station_Generator", StationKind.PortableGenerator, "Резервний дизель-генератор", "World/prop_generator", false);
+            CreateStationPrefab("LD_Station_FuelPump", StationKind.FuelPump, "Паливна колонка АЗС", "World/prop_fuel_pump", false);
             CreateStationPrefab("LD_Station_WaterSink", StationKind.WaterSink, "Водопровідний кран", "World/prop_sink", false);
             CreateStationPrefab("LD_Station_RainBarrel", StationKind.RainBarrel, "Бочка дощової води", "World/prop_rain_barrel", false);
             CreateStationPrefab("LD_Station_Campfire_Lit", StationKind.Campfire, "Таборове вогнище", "World/prop_campfire_on", true);
@@ -1059,6 +1160,7 @@ namespace LastBlock.Editor
             // 5. Loot Containers & Abandoned Cars
             CreateContainerPrefab("LD_Loot_Fridge", "Холодильник", "World/prop_fridge", true, LootPresetType.RefrigeratorPerishable, false);
             CreateContainerPrefab("LD_Loot_GroceryShelf", "Стелаж продуктів", "World/prop_shelf", false, LootPresetType.GroceryShelf, false);
+            CreateContainerPrefab("LD_Loot_GasStationShelf", "Стелаж автотоварів АЗС", "World/prop_shelf", false, LootPresetType.GasStationShelf, false);
             CreateContainerPrefab("LD_Loot_MedCabinet", "Шафа медикаментів", "World/prop_med_cabinet", false, LootPresetType.PharmacyMedCabinet, false);
             CreateContainerPrefab("LD_Loot_SurgicalSafe", "Хірургічний сейф", "World/prop_med_cabinet", false, LootPresetType.SurgicalSafe, false);
             CreateContainerPrefab("LD_Loot_WarehouseCrate", "Ящик будматеріалів", "World/prop_crate", false, LootPresetType.WarehouseMaterials, false);
@@ -1070,14 +1172,21 @@ namespace LastBlock.Editor
             CreateCarPrefab("LD_Car_Sedan", "World/car_sedan_rust");
             CreateCarPrefab("LD_Car_Pickup", "World/car_pickup_olive");
 
-            // 6. Tactical Cover & Set Dressing Props
+            // 6. Tactical Cover, Choppable Trees, Shoreline & Foraging Nodes
             CreatePropPrefab("LD_Cover_Sandbags", "World/prop_sandbags", true);
             CreatePropPrefab("LD_Cover_RustBarrel", "World/prop_barrel_rust", true);
             CreatePropPrefab("LD_Cover_TableWood", "World/prop_table_wood", true);
             CreatePropPrefab("LD_Prop_Chair", "World/prop_chair", false);
             CreatePropPrefab("LD_Prop_ScrapPile", "World/prop_scrap_pile", true);
-            CreatePropPrefab("LD_Prop_PineTree", "World/prop_tree_pine", true, new Vector2(0.5f, 0.18f));
+            CreateChoppablePinePrefab("LD_Prop_PineTree", "World/prop_tree_pine");
+            CreateDecalPrefab("LD_Prop_TreeStump", "World/prop_tree_stump", 4);
             CreatePropPrefab("LD_Prop_Bush", "World/prop_bush", false, new Vector2(0.5f, 0.35f));
+            CreatePropPrefab("LD_Prop_Reeds", "World/prop_reeds", false);
+            CreateForagePrefab("LD_Forage_BerryBush", ForageResourceKind.BerryBush, "World/prop_berry_bush_full");
+            CreateForagePrefab("LD_Forage_Deadwood", ForageResourceKind.Deadwood, "World/prop_deadwood");
+            CreateForagePrefab("LD_Forage_SharpStones", ForageResourceKind.SharpStones, "World/prop_sharp_stones");
+            CreateForagePrefab("LD_Forage_Mushrooms", ForageResourceKind.WildMushrooms, "World/prop_mushrooms");
+            CreateForagePrefab("LD_Forage_Herbs", ForageResourceKind.MedicinalHerbs, "World/prop_herbs");
             CreateDecalPrefab("LD_Decal_Rug", "World/decal_rug", 0);
             CreateDecalPrefab("LD_Decal_Trash", "World/decal_trash", 2);
             CreateDecalPrefab("LD_Decal_Blood", "Entities/decal_blood_1", 3);
@@ -1284,6 +1393,43 @@ namespace LastBlock.Editor
             SaveTempPrefab(go, name);
         }
 
+        private static void CreateChoppablePinePrefab(string name, string spritePath)
+        {
+            var go = BuildBasePropObject(name, spritePath, true);
+            go.AddComponent<ChoppableTree>();
+            SaveTempPrefab(go, name);
+        }
+
+        private static void CreateForagePrefab(string name, ForageResourceKind kind, string spritePath)
+        {
+            var go = new GameObject(name);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = LoadEditorSprite(spritePath);
+            sr.sortingLayerName = GameConstants.SortEntities;
+            var ys = go.AddComponent<YSortRenderer>();
+            ys.IsStaticProp = true;
+
+            if (kind == ForageResourceKind.BerryBush)
+            {
+                var shadowGo = new GameObject("ContactShadow");
+                shadowGo.transform.SetParent(go.transform, false);
+                shadowGo.transform.localPosition = new Vector3(0.03f, -0.10f, 0f);
+                shadowGo.transform.localScale = new Vector3(0.82f, 0.52f, 1f);
+                var shSr = shadowGo.AddComponent<SpriteRenderer>();
+                shSr.sprite = LoadEditorSprite("Entities/fx_shadow_soft");
+                shSr.sortingLayerName = GameConstants.SortShadows;
+                shSr.color = new Color(0f, 0f, 0f, 0.38f);
+            }
+
+            var trig = go.AddComponent<CircleCollider2D>();
+            trig.isTrigger = true;
+            trig.radius = 0.48f;
+
+            var node = go.AddComponent<ForageableNode>();
+            node.Kind = kind;
+            SaveTempPrefab(go, name);
+        }
+
         private static void CreateDecalPrefab(string name, string spritePath, int sortingOrder)
         {
             var go = new GameObject(name);
@@ -1292,6 +1438,340 @@ namespace LastBlock.Editor
             sr.sortingLayerName = GameConstants.SortDecals;
             sr.sortingOrder = sortingOrder;
             SaveTempPrefab(go, name);
+        }
+
+        // ====================================================================
+        // EXPANSION INSTALLER: GAS STATION, NW RIVER + BIG ISLAND, SE LAKE & FORAGING
+        // ====================================================================
+
+        [MenuItem("LAST BLOCK/Режим левел-дизайнера/7. ⛽🌲 Розмістити заготовку АЗС, річки, озера та збиральництва", priority = 40)]
+        public static void InstallGasStationWaterAndForagingTemplate()
+        {
+            if (EditorApplication.isPlaying)
+            {
+                Debug.LogWarning("[LAST BLOCK] Вийдіть із режиму Play перед оновленням карти.");
+                return;
+            }
+
+            EnsureSceneOpen();
+            EnsureAllTileAssetsAndPalette();
+            GenerateLevelDesignPrefabs();
+
+            var city = Object.FindAnyObjectByType<CityGenerator>();
+            var template = city != null ? city.FindAuthoredTemplate() : null;
+            if (template == null)
+            {
+                Debug.LogWarning("[LAST BLOCK] Не знайдено Sector7D_AuthoredTemplate у сцені.");
+                return;
+            }
+
+            Undo.RegisterFullObjectHierarchyUndo(template.gameObject, "Install Gas Station, River, Lake & Foraging");
+
+            Tilemap groundMap = null, floorMap = null, wallsMap = null;
+            var maps = template.GetComponentsInChildren<Tilemap>(true);
+            for (int i = 0; i < maps.Length; i++)
+            {
+                if (maps[i].name == "GroundTilemap") groundMap = maps[i];
+                else if (maps[i].name == "FloorTilemap") floorMap = maps[i];
+                else if (maps[i].name == "WallsTilemap") wallsMap = maps[i];
+            }
+            if (groundMap == null || floorMap == null || wallsMap == null) return;
+
+            Transform buildingsFolder = template.Find("1_Buildings_Zones") ?? template;
+            Transform portalsFolder = template.Find("2_Doors_And_Windows") ?? template;
+            Transform containersFolder = template.Find("3_Loot_Containers") ?? template;
+            Transform stationsFolder = template.Find("4_Stations_And_Lighting") ?? template;
+            Transform propsFolder = template.Find("5_Props_And_Hazards") ?? template;
+            Transform spawnsFolder = template.Find("6_Spawns") ?? template;
+
+            Tile LoadTile(string name) => AssetDatabase.LoadAssetAtPath<Tile>($"{TilesDir}/{name}.asset");
+            Tile tGrass = LoadTile("tile_grass");
+            Tile tGrass2 = LoadTile("tile_grass_2");
+            Tile tDirt = LoadTile("tile_dirt");
+            Tile tBank = LoadTile("tile_sand_bank");
+            Tile tWaterDeep = LoadTile("tile_water_deep");
+            Tile tWaterShallow = LoadTile("tile_water_shallow");
+            Tile tBridge = LoadTile("tile_wood_bridge");
+            Tile tAsphalt = LoadTile("tile_asphalt");
+            Tile tAsphalt2 = LoadTile("tile_asphalt_2");
+            Tile tAsphaltCracked = LoadTile("tile_asphalt_cracked");
+            Tile tSidewalk = LoadTile("tile_sidewalk");
+            Tile tStoreFloor = LoadTile("tile_store_floor");
+            Tile tWallConcrete = LoadTile("wall_concrete");
+
+            // Helper: clear previous expansion objects or background trees inside target rects so re-running never duplicates
+            ClearObjectsInRect(template, new RectInt(68, 29, 15, 12)); // Gas Station footprint
+            ClearObjectsInRect(template, new RectInt(1, 52, 15, 35));  // NW River + Expanded Forest Island
+            ClearObjectsInRect(template, new RectInt(73, 2, 14, 10));  // SE Lake + Pier
+
+            // Also remove previous scattered starter foraging nodes tagged with [Exp] prefix
+            var allTr = template.GetComponentsInChildren<Transform>(true);
+            for (int i = allTr.Length - 1; i >= 0; i--)
+            {
+                if (allTr[i] != null && allTr[i].name.EndsWith("_Exp"))
+                    Object.DestroyImmediate(allTr[i].gameObject);
+            }
+
+            // Ensure all existing pine trees in the scene have ChoppableTree attached
+            AuthoredSectorScanner.RepairAndAttachComponents(template);
+
+            // ---------------- A. АЗС «НАФТА-7» (X: 68..81, Y: 30..40) ----------------
+            for (int x = 68; x <= 81; x++)
+            {
+                for (int y = 30; y <= 39; y++)
+                {
+                    floorMap.SetTile(new Vector3Int(x, y, 0), null);
+                    wallsMap.SetTile(new Vector3Int(x, y, 0), null);
+                    Tile roadTile = ((x + y) % 5 == 0) ? tAsphaltCracked : (((x * 3 + y) % 2 == 0) ? tAsphalt : tAsphalt2);
+                    groundMap.SetTile(new Vector3Int(x, y, 0), roadTile);
+                }
+            }
+            // Curb & dual driveway entrances cutting through South sidewalk of East highway (Y = 40)
+            for (int x = 69; x <= 72; x++) groundMap.SetTile(new Vector3Int(x, 40, 0), tAsphalt);
+            for (int x = 73; x <= 77; x++) groundMap.SetTile(new Vector3Int(x, 40, 0), tSidewalk);
+            for (int x = 78; x <= 80; x++) groundMap.SetTile(new Vector3Int(x, 40, 0), tAsphalt2);
+
+            // Concrete island plinth under the 2 Fuel Pumps (X: 69..73, Y: 35)
+            for (int x = 69; x <= 73; x++)
+                groundMap.SetTile(new Vector3Int(x, 35, 0), tSidewalk);
+
+            // Gas Station Kiosk Building_9 (X: 75..81, Y: 30..35, 7x6 tiles, Metal roof)
+            for (int x = 75; x <= 81; x++)
+            {
+                for (int y = 30; y <= 35; y++)
+                {
+                    bool border = x == 75 || x == 81 || y == 30 || y == 35;
+                    floorMap.SetTile(new Vector3Int(x, y, 0), tStoreFloor);
+                    if (border)
+                        wallsMap.SetTile(new Vector3Int(x, y, 0), tWallConcrete);
+                }
+            }
+
+            var b9Zone = SpawnLdPrefab("LD_BuildingZone", buildingsFolder, new Vector3(75f, 30f, 0f), "Building_9_GasStation");
+            if (b9Zone != null)
+            {
+                var bz = b9Zone.GetComponent<BuildingZone>();
+                if (bz != null)
+                {
+                    bz.BuildingId = 9;
+                    bz.BuildingNameUk = "АЗС «НАФТА-7»";
+                    bz.LocationCategory = "Store";
+                    bz.SizeTiles = new Vector2Int(7, 6);
+                    bz.RoofStyle = RoofStyleType.Metal;
+                    bz.SpawnInteriorLight = true;
+                    EditorUtility.SetDirty(bz);
+                }
+            }
+
+            // Kiosk door & windows (west door facing pumps, west storefront window, north highway window)
+            SpawnLdPrefab("LD_Door", portalsFolder, new Vector3(75.5f, 33.5f, 0f), "LD_Door_GasKiosk_Exp");
+            SpawnLdPrefab("LD_Window", portalsFolder, new Vector3(75.5f, 31.5f, 0f), "LD_Window_GasKioskWest_Exp");
+            SpawnLdPrefab("LD_Window", portalsFolder, new Vector3(78.5f, 35.5f, 0f), "LD_Window_GasKioskNorth_Exp");
+
+            // 2 Fuel Pumps on open forecourt island + streetlamp + parked car + kiosk interior shelves
+            var pump1 = SpawnLdPrefab("LD_Station_FuelPump", stationsFolder, new Vector3(70.5f, 35.5f, 0f), "LD_Station_FuelPump_1_Exp");
+            var pump2 = SpawnLdPrefab("LD_Station_FuelPump", stationsFolder, new Vector3(72.5f, 35.5f, 0f), "LD_Station_FuelPump_2_Exp");
+            if (pump1 != null && pump1.GetComponent<WorldStation>() != null) pump1.GetComponent<WorldStation>().LinkedBuildingId = 9;
+            if (pump2 != null && pump2.GetComponent<WorldStation>() != null) pump2.GetComponent<WorldStation>().LinkedBuildingId = 9;
+
+            SpawnLdPrefab("LD_Streetlamp", stationsFolder, new Vector3(68.5f, 39.5f, 0f), "LD_Streetlamp_GasStation_Exp");
+            SpawnLdPrefab("LD_Car_Pickup", containersFolder, new Vector3(70.0f, 31.5f, 0f), "LD_Car_Pickup_GasStation_Exp");
+            SpawnLdPrefab("LD_Cover_RustBarrel", propsFolder, new Vector3(74.5f, 30.5f, 0f), "LD_Cover_RustBarrel_Gas_Exp");
+            SpawnLdPrefab("LD_Hazard_Puddle", propsFolder, new Vector3(71.5f, 37.5f, 0f), "LD_Hazard_Puddle_Gas_Exp");
+
+            SpawnLdPrefab("LD_Loot_GasStationShelf", containersFolder, new Vector3(78.5f, 34.5f, 0f), "LD_Loot_GasStationShelf_1_Exp");
+            SpawnLdPrefab("LD_Loot_GasStationShelf", containersFolder, new Vector3(80.5f, 34.5f, 0f), "LD_Loot_GasStationShelf_2_Exp");
+            SpawnLdPrefab("LD_Loot_FuelCrate", containersFolder, new Vector3(80.5f, 31.5f, 0f), "LD_Loot_FuelCrate_Gas_Exp");
+            SpawnLdPrefab("LD_Cover_TableWood", propsFolder, new Vector3(77.5f, 32.5f, 0f), "LD_Cover_TableWood_GasCounter_Exp");
+            SpawnLdPrefab("LD_ZombieSpawn_Auto", spawnsFolder, new Vector3(79.5f, 32.5f, 0f), "LD_ZombieSpawn_GasKiosk_Exp");
+            SpawnLdPrefab("LD_ZombieSpawn_Auto", spawnsFolder, new Vector3(71.5f, 38.5f, 0f), "LD_ZombieSpawn_GasForecourt_Exp");
+
+            // ---------------- B. ПІВНІЧНО-ЗАХІДНА РІЧКА + ВЕЛИКИЙ ЛІСОВИЙ ОСТРІВЕЦЬ (X: 1..15, Y: 52..86) ----------------
+            for (int x = 1; x <= 15; x++)
+            {
+                for (int y = 52; y <= 86; y++)
+                {
+                    floorMap.SetTile(new Vector3Int(x, y, 0), null);
+                    float riverCenterX;
+                    if (y >= 64)
+                    {
+                        riverCenterX = 13.4f + 0.65f * Mathf.Sin((y - 64) * 0.28f);
+                    }
+                    else
+                    {
+                        float t = (64f - y) / 11.5f; // y=64 -> 0, y=52.5 -> 1
+                        riverCenterX = Mathf.Lerp(13.4f, 0.5f, Mathf.Clamp01(t * t * 0.35f + t * 0.65f));
+                    }
+
+                    // Smooth distance to curved river centerline
+                    float minDist = Mathf.Abs(x - riverCenterX);
+                    if (y < 66)
+                    {
+                        // Also check vertical distance to bend so diagonal curve has uniform width
+                        for (int sy = Mathf.Max(52, y - 3); sy <= Mathf.Min(68, y + 3); sy++)
+                        {
+                            float cx = sy >= 64
+                                ? 13.4f + 0.65f * Mathf.Sin((sy - 64) * 0.28f)
+                                : Mathf.Lerp(13.4f, 0.5f, Mathf.Clamp01(((64f - sy) / 11.5f) * ((64f - sy) / 11.5f) * 0.35f + ((64f - sy) / 11.5f) * 0.65f));
+                            float d = Mathf.Sqrt((x - cx) * (x - cx) + (y - sy) * (y - sy));
+                            if (d < minDist) minDist = d;
+                        }
+                    }
+
+                    var cellPos = new Vector3Int(x, y, 0);
+                    if (minDist <= 1.25f)
+                        groundMap.SetTile(cellPos, tWaterDeep);
+                    else if (minDist <= 2.10f)
+                        groundMap.SetTile(cellPos, tWaterShallow);
+                    else if (minDist <= 2.95f)
+                        groundMap.SetTile(cellPos, tBank);
+                    else
+                        groundMap.SetTile(cellPos, ((x * 7 + y * 3) % 3 == 0) ? tGrass2 : tGrass);
+                }
+            }
+
+            // Wooden 2-tile wide bridge across NW river at Y = 68..69 (connects mainland X=15 to Island X=10)
+            for (int y = 68; y <= 69; y++)
+            {
+                for (int x = 11; x <= 15; x++)
+                    floorMap.SetTile(new Vector3Int(x, y, 0), tBridge);
+                groundMap.SetTile(new Vector3Int(10, y, 0), tDirt);
+                groundMap.SetTile(new Vector3Int(9, y, 0), tDirt);
+                if (groundMap.GetTile(new Vector3Int(16, y, 0)) != null)
+                    groundMap.SetTile(new Vector3Int(15, y, 0), tDirt);
+            }
+
+            // Small wooden fishing jetty sticking out into the river from the island side (X: 10..11, Y: 76)
+            floorMap.SetTile(new Vector3Int(11, 76, 0), tBridge);
+            floorMap.SetTile(new Vector3Int(12, 76, 0), tBridge);
+
+            // Populate Expanded NW Forest Island (X: 2..10, Y: 58..85) with Choppable Pines, Foraging & Hunter Camp
+            Vector2Int[] islandPines =
+            {
+                new Vector2Int(3, 84), new Vector2Int(6, 85), new Vector2Int(9, 83),
+                new Vector2Int(2, 80), new Vector2Int(5, 79), new Vector2Int(8, 80),
+                new Vector2Int(3, 75), new Vector2Int(7, 74), new Vector2Int(2, 70),
+                new Vector2Int(5, 71), new Vector2Int(3, 66), new Vector2Int(6, 64),
+                new Vector2Int(2, 61), new Vector2Int(5, 59)
+            };
+            for (int i = 0; i < islandPines.Length; i++)
+                SpawnLdPrefab("LD_Prop_PineTree", propsFolder, new Vector3(islandPines[i].x + 0.5f, islandPines[i].y + 0.5f, 0f), $"LD_Prop_PineTree_Island_{i}_Exp");
+
+            // Hunter's forgotten island clearing (X: 5..7, Y: 76..77)
+            SpawnLdPrefab("LD_Station_Campfire_Off", stationsFolder, new Vector3(6.5f, 76.5f, 0f), "LD_Station_Campfire_Island_Exp");
+            SpawnLdPrefab("LD_Prop_TreeStump", propsFolder, new Vector3(5.5f, 76.5f, 0f), "LD_Prop_TreeStump_Island_Exp");
+            SpawnLdPrefab("LD_Loot_Corpse", containersFolder, new Vector3(4.5f, 77.5f, 0f), "LD_Loot_Corpse_Island_Exp");
+
+            // Rich Island Foraging Nodes (Berries, Mushrooms, Herbs, Deadwood, River Stones & Reeds)
+            Vector2Int[] islandBerries = { new Vector2Int(4, 82), new Vector2Int(8, 78), new Vector2Int(4, 68), new Vector2Int(7, 62) };
+            for (int i = 0; i < islandBerries.Length; i++)
+                SpawnLdPrefab("LD_Forage_BerryBush", propsFolder, new Vector3(islandBerries[i].x + 0.5f, islandBerries[i].y + 0.5f, 0f), $"LD_Forage_BerryBush_Isl_{i}_Exp");
+
+            Vector2Int[] islandDeadwood = { new Vector2Int(6, 82), new Vector2Int(4, 73), new Vector2Int(7, 66), new Vector2Int(3, 63) };
+            for (int i = 0; i < islandDeadwood.Length; i++)
+                SpawnLdPrefab("LD_Forage_Deadwood", propsFolder, new Vector3(islandDeadwood[i].x + 0.5f, islandDeadwood[i].y + 0.5f, 0f), $"LD_Forage_Deadwood_Isl_{i}_Exp");
+
+            Vector2Int[] islandStones = { new Vector2Int(10, 81), new Vector2Int(10, 73), new Vector2Int(9, 64), new Vector2Int(5, 57) };
+            for (int i = 0; i < islandStones.Length; i++)
+                SpawnLdPrefab("LD_Forage_SharpStones", propsFolder, new Vector3(islandStones[i].x + 0.5f, islandStones[i].y + 0.5f, 0f), $"LD_Forage_SharpStones_Isl_{i}_Exp");
+
+            SpawnLdPrefab("LD_Forage_Mushrooms", propsFolder, new Vector3(3.5f, 78.5f, 0f), "LD_Forage_Mushrooms_Isl_1_Exp");
+            SpawnLdPrefab("LD_Forage_Mushrooms", propsFolder, new Vector3(6.5f, 72.5f, 0f), "LD_Forage_Mushrooms_Isl_2_Exp");
+            SpawnLdPrefab("LD_Forage_Herbs", propsFolder, new Vector3(8.5f, 84.5f, 0f), "LD_Forage_Herbs_Isl_1_Exp");
+            SpawnLdPrefab("LD_Forage_Herbs", propsFolder, new Vector3(4.5f, 64.5f, 0f), "LD_Forage_Herbs_Isl_2_Exp");
+
+            Vector2Int[] riverReeds = { new Vector2Int(11, 83), new Vector2Int(11, 78), new Vector2Int(11, 71), new Vector2Int(10, 65), new Vector2Int(6, 56) };
+            for (int i = 0; i < riverReeds.Length; i++)
+                SpawnLdPrefab("LD_Prop_Reeds", propsFolder, new Vector3(riverReeds[i].x + 0.5f, riverReeds[i].y + 0.5f, 0f), $"LD_Prop_Reeds_River_{i}_Exp");
+
+            // ---------------- C. ПІВДЕННО-СХІДНЕ ЛІСОВЕ ОЗЕРО З ПІРСОМ (X: 73..85, Y: 2..11) ----------------
+            Vector2 lakeCenter = new Vector2(79.5f, 6.2f);
+            for (int x = 73; x <= 85; x++)
+            {
+                for (int y = 2; y <= 11; y++)
+                {
+                    floorMap.SetTile(new Vector3Int(x, y, 0), null);
+                    float nx = (x + 0.5f - lakeCenter.x) / 5.2f;
+                    float ny = (y + 0.5f - lakeCenter.y) / 3.7f;
+                    float wobble = 0.08f * Mathf.Sin(x * 0.9f + y * 1.1f);
+                    float d = Mathf.Sqrt(nx * nx + ny * ny) + wobble;
+
+                    var pos = new Vector3Int(x, y, 0);
+                    if (d <= 0.66f)
+                        groundMap.SetTile(pos, tWaterDeep);
+                    else if (d <= 0.92f)
+                        groundMap.SetTile(pos, tWaterShallow);
+                    else if (d <= 1.14f)
+                        groundMap.SetTile(pos, tBank);
+                }
+            }
+
+            // Wooden Fishing Pier extending from NW shore (X: 75..76, Y: 9 -> Y: 7) + dirt trail toward southern camp
+            for (int y = 7; y <= 9; y++)
+            {
+                floorMap.SetTile(new Vector3Int(76, y, 0), tBridge);
+            }
+            groundMap.SetTile(new Vector3Int(76, 10, 0), tDirt);
+            groundMap.SetTile(new Vector3Int(75, 11, 0), tDirt);
+            groundMap.SetTile(new Vector3Int(74, 12, 0), tDirt);
+
+            SpawnLdPrefab("LD_Prop_Reeds", propsFolder, new Vector3(74.5f, 6.5f, 0f), "LD_Prop_Reeds_Lake_1_Exp");
+            SpawnLdPrefab("LD_Prop_Reeds", propsFolder, new Vector3(83.5f, 8.5f, 0f), "LD_Prop_Reeds_Lake_2_Exp");
+            SpawnLdPrefab("LD_Prop_Reeds", propsFolder, new Vector3(78.5f, 2.5f, 0f), "LD_Prop_Reeds_Lake_3_Exp");
+            SpawnLdPrefab("LD_Forage_SharpStones", propsFolder, new Vector3(74.5f, 8.5f, 0f), "LD_Forage_SharpStones_Lake_Exp");
+            SpawnLdPrefab("LD_Forage_BerryBush", propsFolder, new Vector3(84.5f, 10.5f, 0f), "LD_Forage_BerryBush_Lake_Exp");
+            SpawnLdPrefab("LD_Forage_Herbs", propsFolder, new Vector3(73.5f, 4.5f, 0f), "LD_Forage_Herbs_Lake_Exp");
+
+            // ---------------- D. ДОДАТКОВІ ТОЧКИ ЗБИРАЛЬНИЦТВА БІЛЯ СТАРТОВОЇ ХАТИНИ ТА В ЛІСАХ ----------------
+            // So the player can find branches & sharp stones on Day 1 to craft improvised stone axe & hammer!
+            SpawnLdPrefab("LD_Forage_Deadwood", propsFolder, new Vector3(6.5f, 22.5f, 0f), "LD_Forage_Deadwood_SW1_Exp");
+            SpawnLdPrefab("LD_Forage_SharpStones", propsFolder, new Vector3(8.5f, 24.5f, 0f), "LD_Forage_SharpStones_SW1_Exp");
+            SpawnLdPrefab("LD_Forage_BerryBush", propsFolder, new Vector3(5.5f, 27.5f, 0f), "LD_Forage_BerryBush_SW1_Exp");
+            SpawnLdPrefab("LD_Forage_Deadwood", propsFolder, new Vector3(22.5f, 8.5f, 0f), "LD_Forage_Deadwood_SW2_Exp");
+            SpawnLdPrefab("LD_Forage_SharpStones", propsFolder, new Vector3(25.5f, 6.5f, 0f), "LD_Forage_SharpStones_SW2_Exp");
+            SpawnLdPrefab("LD_Forage_BerryBush", propsFolder, new Vector3(74.5f, 75.5f, 0f), "LD_Forage_BerryBush_NE1_Exp");
+            SpawnLdPrefab("LD_Forage_Deadwood", propsFolder, new Vector3(78.5f, 72.5f, 0f), "LD_Forage_Deadwood_NE1_Exp");
+            SpawnLdPrefab("LD_Forage_Mushrooms", propsFolder, new Vector3(82.5f, 78.5f, 0f), "LD_Forage_Mushrooms_NE1_Exp");
+
+            EditorUtility.SetDirty(groundMap);
+            EditorUtility.SetDirty(floorMap);
+            EditorUtility.SetDirty(wallsMap);
+
+            SaveAuthoredMapBackup();
+            SceneView.RepaintAll();
+            Debug.Log("[LAST BLOCK] Додано заготовку АЗС «НАФТА-7», Пн-Зх річку зі збільшеним лісовим островом і мостом, Пд-Сх озеро з пірсом та префаби збиральництва!");
+        }
+
+        private static GameObject SpawnLdPrefab(string prefabName, Transform parent, Vector3 position, string instanceName)
+        {
+            var prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>($"{LevelPrefabsDir}/{prefabName}.prefab");
+            if (prefabAsset == null) return null;
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefabAsset, parent);
+            if (inst == null) return null;
+            inst.name = instanceName;
+            inst.transform.position = position;
+            EditorUtility.SetDirty(inst);
+            return inst;
+        }
+
+        private static void ClearObjectsInRect(Transform template, RectInt rect)
+        {
+            var allTr = template.GetComponentsInChildren<Transform>(true);
+            for (int i = allTr.Length - 1; i >= 0; i--)
+            {
+                var tr = allTr[i];
+                if (tr == null || tr == template || tr.parent == template) continue;
+                if (tr.parent != null && tr.parent.parent != template) continue;
+                if (tr.GetComponent<Tilemap>() != null || tr.GetComponent<Grid>() != null) continue;
+
+                int cx = Mathf.FloorToInt(tr.position.x);
+                int cy = Mathf.FloorToInt(tr.position.y);
+                if (rect.Contains(new Vector2Int(cx, cy)))
+                {
+                    Object.DestroyImmediate(tr.gameObject);
+                }
+            }
         }
     }
 }

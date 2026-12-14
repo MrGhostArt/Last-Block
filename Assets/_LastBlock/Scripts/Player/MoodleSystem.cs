@@ -13,7 +13,7 @@ namespace LastBlock.Player
     }
 
     /// <summary>
-    /// Project Zomboid-inspired industrial status moodlets (Green = Normal, Yellow = Attention, Red = Critical).
+    /// Industrial status moodlets (Green = Normal, Yellow = Attention, Red = Critical).
     /// </summary>
     public static class MoodleSystem
     {

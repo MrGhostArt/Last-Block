@@ -97,6 +97,13 @@ namespace LastBlock.Editor
             }
             EditorGUILayout.EndHorizontal();
 
+            GUI.backgroundColor = new Color(0.26f, 0.62f, 0.52f, 1f);
+            if (GUILayout.Button("⛽🌲 Додати / Оновити заготовку АЗС, Річки, Озера та Збиральництва", GUILayout.Height(30f)))
+            {
+                EditorApplication.delayCall += LastBlockLevelDesignKit.InstallGasStationWaterAndForagingTemplate;
+            }
+            GUI.backgroundColor = Color.white;
+
             var city = FindAnyObjectByType<CityGenerator>();
             if (city != null)
             {

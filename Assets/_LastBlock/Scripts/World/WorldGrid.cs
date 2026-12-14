@@ -7,7 +7,9 @@ namespace LastBlock.World
     {
         public SurfaceType Surface = SurfaceType.Grass;
         public bool IsWall;
-        public bool IsLowProp; // Furniture / cars / barrels: blocks movement, NOT FoV vision!
+        public bool IsLowProp;   // Furniture / cars / barrels: blocks movement, NOT FoV vision!
+        public bool IsWater;     // River / lake cells: slow wading movement, allows FoV vision & bullets!
+        public bool IsDeepWater; // Deep river/lake channel: extra slow wading & faster soaking
         public bool BlocksVision;
         public int BuildingId = -1; // -1 = outdoors
         public bool IsExplored;
@@ -23,6 +25,8 @@ namespace LastBlock.World
                 return true;
             }
         }
+
+        public bool CanPlaceDeployable => IsWalkableForPlayer && !IsWater && Portal == null && Trap == null;
 
         public bool CurrentlyBlocksVision
         {

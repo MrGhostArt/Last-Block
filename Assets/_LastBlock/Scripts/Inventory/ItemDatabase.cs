@@ -111,10 +111,37 @@ namespace LastBlock.Inventory
             Register(new ItemDefinition
             {
                 Id = "axe", NameUk = "Пожежна сокира",
-                DescriptionUk = "Важка сокира з високою силою ураження та відкидання. Може рубати дерева на дошки.",
+                DescriptionUk = "Важка сокира з високою силою ураження та відкидання. Рубає сосни на дошки й гілки.",
                 Category = ItemCategory.MeleeWeapon, IconPath = "Icons/icon_axe",
                 WeightKg = 2.8f, HasDurability = true, MaxDurability = 130f,
                 Damage = 52f, RangeTiles = 1.75f, CooldownSec = 0.72f, StaminaCost = 18f, KnockbackForce = 5.8f, NoiseRadiusTiles = 5.2f
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "stone_axe", NameUk = "Імпровізована кам'яна сокира",
+                DescriptionUk = "Саморобна сокира з гострого каменя й гілки. Дозволяє рубати дерева на дошки, але швидко зношується.",
+                Category = ItemCategory.MeleeWeapon, IconPath = "Icons/icon_stone_axe",
+                WeightKg = 1.6f, HasDurability = true, MaxDurability = 60f,
+                Damage = 34f, RangeTiles = 1.55f, CooldownSec = 0.68f, StaminaCost = 16f, KnockbackForce = 4.2f, NoiseRadiusTiles = 4.8f
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "hammer", NameUk = "Будівельний молоток",
+                DescriptionUk = "Необхідний інструмент для забивання барикад на вікнах і дверях [B] та майстрування пасток. Придатний для бою.",
+                Category = ItemCategory.MeleeWeapon, IconPath = "Icons/icon_hammer",
+                WeightKg = 1.1f, HasDurability = true, MaxDurability = 180f,
+                Damage = 28f, RangeTiles = 1.45f, CooldownSec = 0.46f, StaminaCost = 10f, KnockbackForce = 3.8f, NoiseRadiusTiles = 3.4f
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "stone_hammer", NameUk = "Імпровізований молоток",
+                DescriptionUk = "Грубий кам'яний молоток на дерев'яному руків'ї. Дозволяє зводити барикади [B] за відсутності фабричного молотка.",
+                Category = ItemCategory.MeleeWeapon, IconPath = "Icons/icon_stone_hammer",
+                WeightKg = 1.3f, HasDurability = true, MaxDurability = 75f,
+                Damage = 23f, RangeTiles = 1.40f, CooldownSec = 0.52f, StaminaCost = 12f, KnockbackForce = 3.4f, NoiseRadiusTiles = 3.6f
             });
 
             // --- RANGED WEAPONS ---
@@ -239,7 +266,59 @@ namespace LastBlock.Inventory
                 IsDisinfectant = true, PainReduction = 45f, HealthDelta = 20f
             });
 
+            Register(new ItemDefinition
+            {
+                Id = "herbal_poultice", NameUk = "Трав'яна припарка",
+                DescriptionUk = "Відвар із диких лікарських трав на тканині. Природний антисептик для обробки ран [H] та легкого знеболення.",
+                Category = ItemCategory.Medical, IconPath = "Icons/icon_herbal_poultice",
+                WeightKg = 0.15f, MaxStack = 6, IsDisinfectant = true, PainReduction = 28f, AntibioticPotency = 24f
+            });
+
             // --- FOOD & WATER (WITH SPOILAGE) ---
+            Register(new ItemDefinition
+            {
+                Id = "raw_fish", NameUk = "Свіжа річкова риба",
+                DescriptionUk = "Сира виловлена риба. Вживання без смаження несе ризик отруєння — приготуйте на вогнищі!",
+                Category = ItemCategory.Food, IconPath = "Icons/icon_raw_fish",
+                WeightKg = 0.55f, MaxStack = 4, IsPerishable = true, ShelfLifeHours = 28f, SpoiledItemId = "spoiled_food",
+                HungerRestore = 22f, HealthDelta = -5f, CausesSicknessRisk = true
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "cooked_fish", NameUk = "Запечена на вогні риба",
+                DescriptionUk = "Ароматна гаряча риба з багаття. Чудово втамовує голод і відновлює сили.",
+                Category = ItemCategory.Food, IconPath = "Icons/icon_cooked_fish",
+                WeightKg = 0.45f, MaxStack = 4, IsPerishable = true, ShelfLifeHours = 68f, SpoiledItemId = "spoiled_food",
+                HungerRestore = 50f, ThirstRestore = 6f, EnergyRestore = 14f, HealthDelta = 7f
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "wild_berries", NameUk = "Лісові ягоди",
+                DescriptionUk = "Жменя стиглих диких ягід. Легкий перекус, що одночасно тамує спрагу в лісі.",
+                Category = ItemCategory.Food, IconPath = "Icons/icon_berries",
+                WeightKg = 0.16f, MaxStack = 8, IsPerishable = true, ShelfLifeHours = 48f, SpoiledItemId = "spoiled_food",
+                HungerRestore = 14f, ThirstRestore = 12f, EnergyRestore = 4f, HealthDelta = 2f
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "forest_mushroom", NameUk = "Лісові гриби",
+                DescriptionUk = "Сирі дикі гриби, зібрані після дощу. Сирими можуть викликати розлад — обсмажте на вогні!",
+                Category = ItemCategory.Food, IconPath = "Icons/icon_mushroom",
+                WeightKg = 0.20f, MaxStack = 8, IsPerishable = true, ShelfLifeHours = 42f, SpoiledItemId = "spoiled_food",
+                HungerRestore = 14f, HealthDelta = -3f, CausesSicknessRisk = true
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "cooked_mushroom", NameUk = "Смажені лісові гриби",
+                DescriptionUk = "Гарячі підсмажені на багатті гриби. Поживні й абсолютно безпечні.",
+                Category = ItemCategory.Food, IconPath = "Icons/icon_cooked_mushroom",
+                WeightKg = 0.16f, MaxStack = 8, IsPerishable = true, ShelfLifeHours = 72f, SpoiledItemId = "spoiled_food",
+                HungerRestore = 30f, EnergyRestore = 10f, HealthDelta = 5f
+            });
             Register(new ItemDefinition
             {
                 Id = "fresh_meat", NameUk = "Свіжа провізія",
@@ -341,6 +420,30 @@ namespace LastBlock.Inventory
 
             Register(new ItemDefinition
             {
+                Id = "wood_branch", NameUk = "Міцна гілка / Хмиз",
+                DescriptionUk = "Сухе гілля з лісу або зрубаних дерев. Підходить для розпалювання вогнища та крафту саморобної сокири, молотка й вудки.",
+                Category = ItemCategory.Material, IconPath = "Icons/icon_wood_branch",
+                WeightKg = 0.45f, MaxStack = 12
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "sharp_stone", NameUk = "Гострий камінь",
+                DescriptionUk = "Уламок кременю або річкового каменю. Основа для виготовлення імпровізованої сокири й молотка.",
+                Category = ItemCategory.Material, IconPath = "Icons/icon_sharp_stone",
+                WeightKg = 0.55f, MaxStack = 10
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "medicinal_herbs", NameUk = "Лікарські трави",
+                DescriptionUk = "Дикі антисептичні трави з вологих лісових галявин. Зваріть із тканиною біля вогню, щоб отримати припарку.",
+                Category = ItemCategory.Material, IconPath = "Icons/icon_herbs",
+                WeightKg = 0.10f, MaxStack = 10
+            });
+
+            Register(new ItemDefinition
+            {
                 Id = "battery", NameUk = "Акумуляторна батарея",
                 DescriptionUk = "Відновлює заряд тактичного ліхтаря (+65%).",
                 Category = ItemCategory.Tool, IconPath = "Icons/icon_battery",
@@ -350,9 +453,25 @@ namespace LastBlock.Inventory
             Register(new ItemDefinition
             {
                 Id = "fuel_can", NameUk = "Каністра бензину",
-                DescriptionUk = "Пальне для запуску аварійного електрогенератора після вимкнення міської мережі.",
+                DescriptionUk = "Повна каністра пального для електрогенератора. Після заливання залишає порожню каністру для повторної заправки на АЗС.",
                 Category = ItemCategory.Tool, IconPath = "Icons/icon_fuel_can",
                 WeightKg = 3.2f, MaxStack = 2
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "empty_fuel_can", NameUk = "Порожня каністра",
+                DescriptionUk = "Багаторазова металева каністра. Можна наповнити бензином на паливній колонці АЗС (після 4-го дня — лише з увімкненим генератором).",
+                Category = ItemCategory.Tool, IconPath = "Icons/icon_empty_fuel_can",
+                WeightKg = 0.8f, MaxStack = 4
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "fishing_rod", NameUk = "Саморобна вудка",
+                DescriptionUk = "Гнучка дерев'яна вудка з поплавком і гачком. Підійдіть до берега річки, озера або пірса й натисніть [E] (або клікніть у рюкзаку) для риболовлі.",
+                Category = ItemCategory.Tool, IconPath = "Icons/icon_fishing_rod",
+                WeightKg = 0.85f, MaxStack = 1, HasDurability = true, MaxDurability = 100f
             });
 
             Register(new ItemDefinition

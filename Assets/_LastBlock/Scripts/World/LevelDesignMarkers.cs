@@ -25,7 +25,8 @@ namespace LastBlock.World
         MilitaryArmory = 9,
         AbandonedCarTrunk = 10,
         SurvivorCorpse = 11,
-        MilitaryAmmoCrate = 12
+        MilitaryAmmoCrate = 12,
+        GasStationShelf = 13
     }
 
     [Serializable]

@@ -135,14 +135,25 @@ namespace LastBlock.World
                     Add("nails", rng.Next(4, 9));
                     if (Roll(0.48)) Add("scrap_metal", rng.Next(1, 3));
                     if (Roll(0.34)) Add("duct_tape", 1);
-                    if (Roll(0.18)) Add(rng.NextDouble() < 0.65 ? "crowbar" : "axe", 1);
+                    if (Roll(0.32)) Add("hammer", 1);
+                    else if (Roll(0.18)) Add(rng.NextDouble() < 0.65 ? "crowbar" : "axe", 1);
                     break;
 
                 case LootPresetType.FuelReserve:
                     if (Roll(0.45)) Add("fuel_can", 1);
+                    else Add("empty_fuel_can", 1);
                     if (Roll(0.50)) Add("battery", 1);
                     else Add("scrap_metal", rng.Next(1, 3));
                     if (Roll(0.28)) Add("duct_tape", 1);
+                    break;
+
+                case LootPresetType.GasStationShelf:
+                    Add("empty_fuel_can", 1);
+                    if (Roll(0.38)) Add("fuel_can", 1);
+                    if (Roll(0.55)) Add("canned_food", 1);
+                    if (Roll(0.45)) Add("clean_water", 1);
+                    if (Roll(0.40)) Add("duct_tape", 1);
+                    if (Roll(0.35)) Add("battery", 1);
                     break;
 
                 case LootPresetType.MilitaryArmory:
@@ -173,11 +184,13 @@ namespace LastBlock.World
                     break;
 
                 case LootPresetType.AbandonedCarTrunk:
-                    if (rng.NextDouble() > 0.65 * richness) break;
+                    if (rng.NextDouble() > 0.68 * richness) break;
                     if (Roll(0.52)) Add("scrap_metal", rng.Next(1, 3));
                     if (Roll(0.45)) Add("dirty_rag", rng.Next(1, 3));
                     if (Roll(0.14)) Add("fuel_can", 1);
+                    else if (Roll(0.26)) Add("empty_fuel_can", 1);
                     else if (Roll(0.24)) Add("ammo_9mm", rng.Next(4, 9));
+                    else if (Roll(0.16)) Add("hammer", 1);
                     else if (Roll(0.18)) Add("painkillers", 1);
                     if (target.Count == 0) Add("dirty_rag", 1);
                     break;

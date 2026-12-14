@@ -151,6 +151,9 @@ namespace LastBlock.Tests
             Assert.AreEqual(SurfaceType.CeramicTile, AuthoredSectorScanner.ClassifyTileSurface("tile_pharmacy_floor", SurfaceType.Grass));
             Assert.AreEqual(SurfaceType.Asphalt, AuthoredSectorScanner.ClassifyTileSurface("tile_asphalt_cracked", SurfaceType.Grass));
             Assert.AreEqual(SurfaceType.Concrete, AuthoredSectorScanner.ClassifyTileSurface("tile_store_floor", SurfaceType.Grass));
+            Assert.AreEqual(SurfaceType.Water, AuthoredSectorScanner.ClassifyTileSurface("tile_water_deep", SurfaceType.Grass));
+            Assert.AreEqual(SurfaceType.WoodFloor, AuthoredSectorScanner.ClassifyTileSurface("tile_wood_bridge", SurfaceType.Water));
+            Assert.AreEqual(SurfaceType.Dirt, AuthoredSectorScanner.ClassifyTileSurface("tile_sand_bank", SurfaceType.Grass));
 
             var buildings = new List<BuildingInstance>
             {
@@ -210,6 +213,95 @@ namespace LastBlock.Tests
 
             Assert.LessOrEqual(totalHeavyCountInCrates, 2, "Sector-wide heavy firearms from MilitaryArmory crates must be capped at 2.");
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void SurvivalExpansion_ImprovisedToolsReusableJerrycanAndWaterBlockingWork()
+        {
+            ItemDatabase.EnsureInitialized();
+            Assert.IsNotNull(ItemDatabase.Get("empty_fuel_can"));
+            Assert.IsNotNull(ItemDatabase.Get("stone_axe"));
+            Assert.IsNotNull(ItemDatabase.Get("stone_hammer"));
+            Assert.IsNotNull(ItemDatabase.Get("fishing_rod"));
+            Assert.IsNotNull(ItemDatabase.Get("raw_fish"));
+            Assert.IsNotNull(ItemDatabase.Get("cooked_fish"));
+            Assert.IsNotNull(ItemDatabase.Get("herbal_poultice"));
+
+            var grid = new WorldGrid(16, 16);
+            var waterCell = grid.GetCell(5, 5);
+            waterCell.Surface = SurfaceType.Water;
+            waterCell.IsWater = true;
+            waterCell.IsDeepWater = true;
+            Assert.IsTrue(waterCell.IsWalkableForPlayer, "River/lake water cells must allow slow wading across.");
+            Assert.IsFalse(waterCell.CanPlaceDeployable, "Campfires and traps must not be placed inside water cells.");
+            Assert.IsFalse(waterCell.CurrentlyBlocksVision, "Water cells must not block FoV line-of-sight.");
+
+            if (!CanInstantiateUnityGameObjects())
+                return;
+
+            var pGo = new GameObject("TestForageSurvivor");
+            var inv = pGo.AddComponent<InventorySystem>();
+            var health = pGo.AddComponent<AnatomicalHealthSystem>();
+            inv.ClearInventory();
+            health.ResetFullHealth();
+
+            // Verify zombie Bite wound immediately contaminates limb & can be found for disinfection
+            health.ApplyAnatomicalDamage(BodyZone.LeftArm, 18f, WoundType.Bite, false);
+            var arm = health.GetZone(BodyZone.LeftArm);
+            Assert.AreEqual(1, arm.Wounds.Count);
+            Assert.AreEqual(WoundType.Bite, arm.Wounds[0].Type);
+            Assert.Greater(arm.MaxLocalInfection, 20f, "Zombie bite must immediately introduce local wound infection.");
+            Assert.AreEqual(BodyZone.LeftArm, health.FindMostUrgentUndisinfectedZone());
+            health.ResetFullHealth();
+
+            // Verify RoofCutawayController reveals roof when peeking through window/open door
+            var roofGo = new GameObject("TestRoof");
+            var roof = roofGo.AddComponent<RoofCutawayController>();
+            roof.SetRevealed(inside: false, peeking: true, instant: true);
+            Assert.IsFalse(roof.IsPlayerInside);
+            Assert.IsTrue(roof.IsPlayerPeeking);
+            Assert.IsTrue(roof.IsRoofRevealed);
+            Assert.AreEqual(0f, roof.CurrentAlpha, 0.01f);
+            UnityEngine.Object.DestroyImmediate(roofGo);
+
+            // Craft improvised stone hammer & verify it satisfies hammer requirement
+            inv.TryAddItem(ItemInstance.Create("wood_branch", 1));
+            inv.TryAddItem(ItemInstance.Create("sharp_stone", 1));
+            inv.TryAddItem(ItemInstance.Create("dirty_rag", 1));
+
+            CraftRecipe hammerRecipe = null;
+            for (int i = 0; i < CraftingSystem.Recipes.Count; i++)
+            {
+                if (CraftingSystem.Recipes[i].Id == "craft_stone_hammer")
+                {
+                    hammerRecipe = CraftingSystem.Recipes[i];
+                    break;
+                }
+            }
+            Assert.IsNotNull(hammerRecipe);
+            Assert.IsTrue(CraftingSystem.ExecuteCraft(hammerRecipe, inv, false));
+            Assert.IsTrue(CraftingSystem.HasAnyWorkingTool(inv, "hammer|stone_hammer", out _));
+
+            // Refuel generator -> leaves empty_fuel_can -> refill at powered FuelPump -> yields fuel_can
+            inv.TryAddItem(ItemInstance.Create("fuel_can", 1));
+            var genGo = new GameObject("TestGen");
+            genGo.AddComponent<SpriteRenderer>();
+            var gen = genGo.AddComponent<WorldStation>();
+            gen.Initialize(StationKind.PortableGenerator, "Генератор", false);
+            gen.Interact(inv, health, true);
+            Assert.IsTrue(gen.IsActive);
+            Assert.AreEqual(1, inv.CountItem("empty_fuel_can"), "Refueling generator must return a reusable empty_fuel_can.");
+
+            var pumpGo = new GameObject("TestPump");
+            pumpGo.AddComponent<SpriteRenderer>();
+            var pump = pumpGo.AddComponent<WorldStation>();
+            pump.Initialize(StationKind.FuelPump, "Колонка АЗС", false);
+            pump.Interact(inv, health, true);
+            Assert.AreEqual(1, inv.CountItem("fuel_can"), "Powered gas station pump must refill empty_fuel_can into fuel_can.");
+
+            UnityEngine.Object.DestroyImmediate(pumpGo);
+            UnityEngine.Object.DestroyImmediate(genGo);
+            UnityEngine.Object.DestroyImmediate(pGo);
         }
 
         // ====================================================================

@@ -8,7 +8,7 @@ namespace LastBlock.World
 {
     /// <summary>
     /// Chokepoint 1-tile Door or Window supporting stealth opening, crowbar prying, glass shattering,
-    /// 3-tier wooden plank Barricading (7 Days to Die / Zomboid reference), and zombie bashing!
+    /// 3-tier wooden plank Barricading, and zombie bashing!
     /// </summary>
     [RequireComponent(typeof(SpriteRenderer), typeof(BoxCollider2D))]
     public class DoorAndWindowInteractable : MonoBehaviour
@@ -166,6 +166,11 @@ namespace LastBlock.World
                 GameEvents.RaiseToast("Максимальний рівень барикади (3/3)!", MoodleSeverity.Green);
                 return false;
             }
+            if (!CraftingSystem.HasAnyWorkingTool(playerInv, "hammer|stone_hammer", out _))
+            {
+                GameEvents.RaiseToast("Потрібен Будівельний або Імпровізований молоток в інвентарі, щоб забивати барикади!", MoodleSeverity.Yellow);
+                return false;
+            }
             if (playerInv == null || playerInv.CountItem("wood_plank") < 1 || playerInv.CountItem("nails") < 2)
             {
                 GameEvents.RaiseToast("Для барикади потрібна Дерев'яна дошка (x1) та Цвяхи (x2)!", MoodleSeverity.Yellow);
@@ -174,6 +179,7 @@ namespace LastBlock.World
 
             playerInv.ConsumeItem("wood_plank", 1);
             playerInv.ConsumeItem("nails", 2);
+            CraftingSystem.DamageWorkingTool(playerInv, "hammer|stone_hammer", 2.5f);
             IsOpen = false;
             BarricadeTier++;
             BarricadeHealth += 110f;

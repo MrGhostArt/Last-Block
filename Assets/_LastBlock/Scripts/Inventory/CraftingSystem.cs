@@ -73,6 +73,39 @@ namespace LastBlock.Inventory
                 },
                 new CraftRecipe
                 {
+                    Id = "cook_fish",
+                    TitleUk = "Запекти свіжу рибу на вогні",
+                    DescriptionUk = "Готує виловлену річкову рибу, усуваючи ризик отруєння та підвищуючи ситість.",
+                    Ingredients = { new CraftIngredient("raw_fish", 1) },
+                    RequiresHeatSource = true,
+                    ResultItemId = "cooked_fish",
+                    ResultCount = 1,
+                    NoiseRadius = 2.0f
+                },
+                new CraftRecipe
+                {
+                    Id = "cook_mushroom",
+                    TitleUk = "Підсмажити лісові гриби",
+                    DescriptionUk = "Термічна обробка диких грибів робить їх безпечними й поживними.",
+                    Ingredients = { new CraftIngredient("forest_mushroom", 1) },
+                    RequiresHeatSource = true,
+                    ResultItemId = "cooked_mushroom",
+                    ResultCount = 1,
+                    NoiseRadius = 1.8f
+                },
+                new CraftRecipe
+                {
+                    Id = "craft_herbal_poultice",
+                    TitleUk = "Зварити трав'яну припарку",
+                    DescriptionUk = "Природний антисептичний і знеболювальний компрес із диких лікарських трав.",
+                    Ingredients = { new CraftIngredient("medicinal_herbs", 2), new CraftIngredient("dirty_rag", 1) },
+                    RequiresHeatSource = true,
+                    ResultItemId = "herbal_poultice",
+                    ResultCount = 1,
+                    NoiseRadius = 1.6f
+                },
+                new CraftRecipe
+                {
                     Id = "boil_sterile_rag",
                     TitleUk = "Прокип'ятити ганчірку (стерилізація)",
                     DescriptionUk = "Кип'ятіння перетворює брудну ганчірку на стерильний перев'язувальний бинт.",
@@ -117,8 +150,41 @@ namespace LastBlock.Inventory
                 },
                 new CraftRecipe
                 {
+                    Id = "craft_stone_axe",
+                    TitleUk = "Змайструвати імпровізовану сокиру",
+                    DescriptionUk = "Кам'яна сокира з гілки й кременю. Дозволяє рубати дерева на дошки.",
+                    Ingredients = { new CraftIngredient("wood_branch", 1), new CraftIngredient("sharp_stone", 1), new CraftIngredient("dirty_rag", 1) },
+                    RequiresHeatSource = false,
+                    ResultItemId = "stone_axe",
+                    ResultCount = 1,
+                    NoiseRadius = 4.0f
+                },
+                new CraftRecipe
+                {
+                    Id = "craft_stone_hammer",
+                    TitleUk = "Змайструвати імпровізований молоток",
+                    DescriptionUk = "Саморобний молоток із каменю й гілки для зведення барикад [B] та майстрування.",
+                    Ingredients = { new CraftIngredient("wood_branch", 1), new CraftIngredient("sharp_stone", 1), new CraftIngredient("dirty_rag", 1) },
+                    RequiresHeatSource = false,
+                    ResultItemId = "stone_hammer",
+                    ResultCount = 1,
+                    NoiseRadius = 4.0f
+                },
+                new CraftRecipe
+                {
+                    Id = "craft_fishing_rod",
+                    TitleUk = "Змайструвати саморобну вудку",
+                    DescriptionUk = "Дозволяє ловити рибу біля берега річки, озера або з дерев'яного пірса.",
+                    Ingredients = { new CraftIngredient("wood_branch", 2), new CraftIngredient("dirty_rag", 1), new CraftIngredient("nails", 1) },
+                    RequiresHeatSource = false,
+                    ResultItemId = "fishing_rod",
+                    ResultCount = 1,
+                    NoiseRadius = 2.8f
+                },
+                new CraftRecipe
+                {
                     Id = "craft_campfire",
-                    TitleUk = "Зібрати набір для багаття",
+                    TitleUk = "Зібрати набір для багаття (дошки)",
                     DescriptionUk = "Дозволяє розкласти вогнище будь-де для обігріву та кип'ятіння води.",
                     Ingredients = { new CraftIngredient("wood_plank", 2), new CraftIngredient("dirty_rag", 1) },
                     RequiresHeatSource = false,
@@ -128,16 +194,100 @@ namespace LastBlock.Inventory
                 },
                 new CraftRecipe
                 {
+                    Id = "craft_campfire_branches",
+                    TitleUk = "Зібрати набір для багаття (із хмизу)",
+                    DescriptionUk = "Польове вогнище з лісових гілок без витрати будівельних дощок.",
+                    Ingredients = { new CraftIngredient("wood_branch", 4), new CraftIngredient("dirty_rag", 1) },
+                    RequiresHeatSource = false,
+                    ResultItemId = "campfire_kit",
+                    ResultCount = 1,
+                    NoiseRadius = 3.2f
+                },
+                new CraftRecipe
+                {
                     Id = "craft_spike_trap",
                     TitleUk = "Виготовити пастку з кілками",
-                    DescriptionUk = "Оборонна барикадна пастка для вузьких коридорів і входів.",
+                    DescriptionUk = "Оборонна барикадна пастка для вузьких коридорів і входів (потребує молоток).",
                     Ingredients = { new CraftIngredient("wood_plank", 2), new CraftIngredient("nails", 4) },
+                    RequiredToolItemId = "hammer|stone_hammer",
                     RequiresHeatSource = false,
                     ResultItemId = "spike_trap_kit",
                     ResultCount = 1,
                     NoiseRadius = 6.5f
                 }
             };
+        }
+
+        private static bool IsToolUsable(ItemInstance inst)
+        {
+            if (inst == null || inst.Definition == null) return false;
+            return !inst.Definition.HasDurability || inst.Durability > 0.5f;
+        }
+
+        public static bool HasAnyWorkingTool(InventorySystem inv, string pipeSeparatedIds, out ItemInstance foundTool)
+        {
+            foundTool = null;
+            if (inv == null || string.IsNullOrEmpty(pipeSeparatedIds)) return false;
+
+            string[] ids = pipeSeparatedIds.Split('|');
+            // Prefer active equipped item first if it matches
+            var eq = inv.GetActiveEquippedItem();
+            if (IsToolUsable(eq))
+            {
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    if (eq.ItemId == ids[i].Trim())
+                    {
+                        foundTool = eq;
+                        return true;
+                    }
+                }
+            }
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                string targetId = ids[i].Trim();
+                for (int s = 0; s < inv.Slots.Count; s++)
+                {
+                    var slot = inv.Slots[s];
+                    if (slot != null && slot.ItemId == targetId && IsToolUsable(slot))
+                    {
+                        foundTool = slot;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public static bool DamageWorkingTool(InventorySystem inv, string pipeSeparatedIds, float durabilityLoss)
+        {
+            if (!HasAnyWorkingTool(inv, pipeSeparatedIds, out var tool) || tool == null)
+                return false;
+
+            if (tool.Definition != null && tool.Definition.HasDurability && durabilityLoss > 0f)
+            {
+                tool.Durability = Mathf.Max(0f, tool.Durability - durabilityLoss);
+                if (tool.Durability <= 0.01f)
+                {
+                    GameEvents.RaiseToast($"Інструмент зламався: {tool.Definition.NameUk}!", MoodleSeverity.Red);
+                }
+                GameEvents.RaiseInventoryChanged();
+            }
+            return true;
+        }
+
+        public static string FormatToolRequirementUk(string pipeSeparatedIds)
+        {
+            if (string.IsNullOrEmpty(pipeSeparatedIds)) return string.Empty;
+            string[] ids = pipeSeparatedIds.Split('|');
+            var names = new List<string>(ids.Length);
+            for (int i = 0; i < ids.Length; i++)
+            {
+                var def = ItemDatabase.Get(ids[i].Trim());
+                names.Add(def != null ? def.NameUk : ids[i].Trim());
+            }
+            return string.Join(" або ", names);
         }
 
         public static bool CanCraft(CraftRecipe recipe, InventorySystem inv, bool isNearHeatSource, out string failReason)
@@ -155,10 +305,9 @@ namespace LastBlock.Inventory
                 return false;
             }
 
-            if (!string.IsNullOrEmpty(recipe.RequiredToolItemId) && inv.CountItem(recipe.RequiredToolItemId) <= 0)
+            if (!string.IsNullOrEmpty(recipe.RequiredToolItemId) && !HasAnyWorkingTool(inv, recipe.RequiredToolItemId, out _))
             {
-                var toolDef = ItemDatabase.Get(recipe.RequiredToolItemId);
-                failReason = $"Потрібен інструмент: {toolDef?.NameUk ?? recipe.RequiredToolItemId}";
+                failReason = $"Потрібен інструмент: {FormatToolRequirementUk(recipe.RequiredToolItemId)}";
                 return false;
             }
 
@@ -187,6 +336,11 @@ namespace LastBlock.Inventory
             for (int i = 0; i < recipe.Ingredients.Count; i++)
             {
                 inv.ConsumeItem(recipe.Ingredients[i].ItemId, recipe.Ingredients[i].Count);
+            }
+
+            if (!string.IsNullOrEmpty(recipe.RequiredToolItemId))
+            {
+                DamageWorkingTool(inv, recipe.RequiredToolItemId, 3f);
             }
 
             var output = ItemInstance.Create(recipe.ResultItemId, recipe.ResultCount);
