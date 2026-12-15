@@ -52,18 +52,13 @@ namespace LastBlock.Player
             float udt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             var gm = GameManager.Instance;
 
-            // Cinematic live drone flyover over Sector-7D crossroads when sitting on the Main Menu!
-            bool menuFlyover = gm != null && !gm.IsGameRunning &&
-                               (gm.Player == null || gm.Player.Health == null || !gm.Player.Health.IsDead);
-            if (menuFlyover)
+            // Keep camera stationary on player spawn while Main Menu displays the realistic forest campfire scene
+            bool onMainMenu = gm != null && !gm.IsGameRunning &&
+                              (gm.Player == null || gm.Player.Health == null || !gm.Player.Health.IsDead);
+            if (onMainMenu)
             {
-                float t = Time.unscaledTime * 0.18f;
-                Vector3 orbitPos = new Vector3(
-                    44.0f + Mathf.Cos(t) * 9.5f,
-                    44.0f + Mathf.Sin(t * 0.8f) * 7.5f,
-                    -10f);
-                transform.position = Vector3.Lerp(transform.position, orbitPos, udt * 2.2f);
-                _cam.orthographicSize = Mathf.Lerp(_cam.orthographicSize, 8.6f, udt * 2.5f);
+                if (Target != null)
+                    transform.position = new Vector3(Target.position.x, Target.position.y, -10f);
                 return;
             }
 

@@ -18,13 +18,15 @@ namespace LastBlock.Editor
 
             bool isSmoothFx = assetPath.Contains("fx_shadow_soft") ||
                               assetPath.Contains("fx_light_halo") ||
-                              assetPath.Contains("fx_slash_arc");
+                              assetPath.Contains("fx_slash_arc") ||
+                              assetPath.Contains("menu_bg_");
             bool isHiResEntity = assetPath.Contains("/player_") ||
                                  assetPath.Contains("/zombie_") ||
                                  assetPath.Contains("/corpse_");
 
             var importer = (TextureImporter)assetImporter;
             importer.filterMode = isSmoothFx ? FilterMode.Bilinear : FilterMode.Point;
+            importer.maxTextureSize = 2048;
             importer.textureCompression = TextureImporterCompression.Uncompressed;
             importer.mipmapEnabled = false;
             importer.npotScale = TextureImporterNPOTScale.None;

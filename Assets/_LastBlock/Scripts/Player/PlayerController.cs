@@ -43,6 +43,11 @@ namespace LastBlock.Player
         public float CarriedGeneratorFuelHours { get; private set; }
         public string CarriedGeneratorTitleUk { get; private set; } = "Резервний дизель-генератор";
 
+        public bool IsCarryingCrate { get; private set; }
+        public string CarriedCrateTitleUk { get; private set; } = "Ящик";
+        public List<ItemInstance> CarriedCrateItems { get; } = new List<ItemInstance>();
+        public bool IsCarryingHeavyObject => IsCarryingGenerator || IsCarryingCrate;
+
         public string ActiveInteractionPromptUk { get; private set; } = string.Empty;
         public Transform HighlightedInteractableTransform { get; private set; }
         public string CurrentBuildingNameUk { get; private set; } = string.Empty;
@@ -53,6 +58,7 @@ namespace LastBlock.Player
         private SpriteRenderer _sr;
         private SpriteRenderer _shadowSr;
         private SpriteRenderer _carriedGeneratorSr;
+        private SpriteRenderer _carriedCrateSr;
         private Rigidbody2D _rb;
         private Light2D _flashlight;
         private FieldOfView2D _fov;
@@ -109,6 +115,7 @@ namespace LastBlock.Player
 
             SetupFlashlight();
             SetupCarriedGeneratorVisual();
+            SetupCarriedCrateVisual();
             UpdateEquippedSprite();
 
             _lastRecordedPos = transform.position;
@@ -157,6 +164,23 @@ namespace LastBlock.Player
             IsFlashlightOn = false;
         }
 
+        private void SetupCarriedCrateVisual()
+        {
+            var existing = transform.Find("CarriedCrateVisual");
+            if (existing != null) Destroy(existing.gameObject);
+
+            var ccGo = new GameObject("CarriedCrateVisual");
+            ccGo.transform.SetParent(transform, false);
+            ccGo.transform.localPosition = new Vector3(0.42f, 0f, 0f);
+            ccGo.transform.localScale = new Vector3(0.72f, 0.72f, 1f);
+            _carriedCrateSr = ccGo.AddComponent<SpriteRenderer>();
+            _carriedCrateSr.sprite = SpriteRegistry.GetSprite("World/prop_crate");
+            _carriedCrateSr.sortingLayerName = GameConstants.SortEntities;
+            var litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+            if (litShader != null) _carriedCrateSr.sharedMaterial = new Material(litShader);
+            _carriedCrateSr.enabled = false;
+        }
+
         public void ResetForNewSurvivor(Vector2 spawnPos, int survivorNumber)
         {
             transform.position = new Vector3(spawnPos.x, spawnPos.y, 0f);
@@ -169,6 +193,10 @@ namespace LastBlock.Player
             IsCarryingGenerator = false;
             CarriedGeneratorFuelHours = 0f;
             if (_carriedGeneratorSr != null) _carriedGeneratorSr.enabled = false;
+            IsCarryingCrate = false;
+            CarriedCrateTitleUk = "Ящик";
+            CarriedCrateItems.Clear();
+            if (_carriedCrateSr != null) _carriedCrateSr.enabled = false;
             OpenWorldContainer = null;
             _discoveredBuildings.Clear();
             _discoveredBuildings.Add(0); // Starter Cabin already known
@@ -242,7 +270,7 @@ namespace LastBlock.Player
 
             float bioMult = Health.MovementSpeedMultiplier;
             float weightMult = Inventory != null ? Inventory.WeightSpeedMultiplier : 1.0f;
-            float carryMult = IsCarryingGenerator ? 0.62f : 1.0f;
+            float carryMult = IsCarryingGenerator ? 0.62f : (IsCarryingCrate ? ComputeCrateCarrySpeedMultiplier() : 1.0f);
             float grabMult = IsGrabbedByZombie ? 0.45f : 1.0f;
             float waterMult = IsInDeepWater ? 0.38f : (IsInWater ? 0.52f : 1.0f);
             float finalSpeed = BaseWalkSpeed * stanceMult * bioMult * weightMult * carryMult * grabMult * waterMult;
@@ -295,7 +323,7 @@ namespace LastBlock.Player
             if (GameInput.GetActionDown(GameActionKey.Crouch))
                 _crouchToggled = !_crouchToggled;
 
-            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint && !IsCarryingGenerator && !IsGrabbedByZombie && !IsInWater)
+            if (GameInput.GetActionHeld(GameActionKey.Sprint) && _moveInput.sqrMagnitude > 0.05f && Health.CanSprint && !IsCarryingHeavyObject && !IsGrabbedByZombie && !IsInWater)
             {
                 _crouchToggled = false;
                 CurrentStance = MoveStance.Sprint;
@@ -318,9 +346,9 @@ namespace LastBlock.Player
             // Quick Bandage [Q]
             if (GameInput.GetActionDown(GameActionKey.QuickBandage))
             {
-                if (IsCarryingGenerator)
+                if (IsCarryingHeavyObject)
                 {
-                    NotifyHandsBusyWithGenerator();
+                    NotifyHandsBusyWithCarry();
                 }
                 else
                 {
@@ -331,8 +359,8 @@ namespace LastBlock.Player
             // Reload [R]
             if (GameInput.GetActionDown(GameActionKey.Reload))
             {
-                if (IsCarryingGenerator)
-                    NotifyHandsBusyWithGenerator();
+                if (IsCarryingHeavyObject)
+                    NotifyHandsBusyWithCarry();
                 else
                     Combat?.TryStartReload();
             }
@@ -340,16 +368,16 @@ namespace LastBlock.Player
             // Quick Shove [V] & Acoustic Decoy Throw [G]
             if (GameInput.GetActionDown(GameActionKey.QuickShove) && !IsUiBlockingGameplay)
             {
-                if (IsCarryingGenerator)
-                    NotifyHandsBusyWithGenerator();
+                if (IsCarryingHeavyObject)
+                    NotifyHandsBusyWithCarry();
                 else
                     Combat?.TryQuickShove();
             }
             if (GameInput.GetActionDown(GameActionKey.ThrowDecoy) && !IsUiBlockingGameplay && _decoyCooldown <= 0f)
             {
-                if (IsCarryingGenerator)
+                if (IsCarryingHeavyObject)
                 {
-                    TryDropCarriedGenerator();
+                    TryDropCarriedObject();
                 }
                 else
                 {
@@ -360,13 +388,13 @@ namespace LastBlock.Player
                 }
             }
 
-            // Right Mouse Button [ПКМ]: instantly pick up nearby generator OR drop carried generator!
+            // Right Mouse Button [ПКМ]: pick up nearby generator/crate OR drop carried object!
             bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
             if (!IsUiBlockingGameplay && !pointerOverUi && Input.GetMouseButtonDown(1))
             {
-                if (IsCarryingGenerator)
+                if (IsCarryingHeavyObject)
                 {
-                    TryDropCarriedGenerator();
+                    TryDropCarriedObject();
                     return;
                 }
 
@@ -377,6 +405,13 @@ namespace LastBlock.Player
                     return;
                 }
 
+                var nearCrate = FindNearestPortableCrate(1.85f);
+                if (nearCrate != null)
+                {
+                    TryPickupCrate(nearCrate);
+                    return;
+                }
+
                 if (IsNearWaterShore(out var waterPosRmb))
                 {
                     TryScoopWaterFromShore(waterPosRmb);
@@ -384,7 +419,7 @@ namespace LastBlock.Player
                 }
             }
 
-            // Interact [E] & Barricade / Pickup Generator [B]
+            // Interact [E] & Barricade / Pickup Generator or Crate [B]
             if (GameInput.GetActionDown(GameActionKey.Interact))
             {
                 bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
@@ -392,8 +427,8 @@ namespace LastBlock.Player
             }
             if (GameInput.GetActionDown(GameActionKey.Barricade))
             {
-                if (IsCarryingGenerator)
-                    TryDropCarriedGenerator();
+                if (IsCarryingHeavyObject)
+                    TryDropCarriedObject();
                 else
                     ExecuteWorldInteract(true);
             }
@@ -401,10 +436,10 @@ namespace LastBlock.Player
             // Primary Combat [LMB] when not clicking UI
             if (!IsUiBlockingGameplay && !pointerOverUi)
             {
-                if (IsCarryingGenerator)
+                if (IsCarryingHeavyObject)
                 {
                     if (Input.GetMouseButtonDown(0))
-                        NotifyHandsBusyWithGenerator();
+                        NotifyHandsBusyWithCarry();
                 }
                 else
                 {
@@ -441,6 +476,10 @@ namespace LastBlock.Player
             if (_carriedGeneratorSr != null && _carriedGeneratorSr.enabled && _sr != null)
             {
                 _carriedGeneratorSr.sortingOrder = _sr.sortingOrder + 2;
+            }
+            if (_carriedCrateSr != null && _carriedCrateSr.enabled && _sr != null)
+            {
+                _carriedCrateSr.sortingOrder = _sr.sortingOrder + 2;
             }
         }
 
@@ -612,6 +651,7 @@ namespace LastBlock.Player
             SurfaceType surface = WorldGrid != null ? WorldGrid.GetSurfaceAtWorld(transform.position) : SurfaceType.Grass;
             float weightMult = Inventory != null ? Inventory.WeightNoiseMultiplier : 1f;
             if (IsCarryingGenerator) weightMult *= 1.45f;
+            else if (IsCarryingCrate) weightMult *= 1.25f;
             float soundRadius = AcousticSystem.CalculateFootstepRadius(CurrentStance, surface, weightMult);
 
             string clip = AcousticSystem.GetSurfaceStepSfx(surface);
@@ -692,6 +732,7 @@ namespace LastBlock.Player
                 if (c.gameObject == gameObject) continue;
 
                 Component candidate = c.GetComponent<DoorAndWindowInteractable>();
+                if (candidate == null) candidate = c.GetComponent<LightSwitchInteractable>();
                 if (candidate == null) candidate = c.GetComponent<GroundLootDrop>();
                 if (candidate == null) candidate = c.GetComponent<WorldContainer>();
                 if (candidate == null) candidate = c.GetComponent<WorldStation>();
@@ -718,7 +759,9 @@ namespace LastBlock.Player
                 float angleBias = Vector2.Angle(AimDirection, toObj) / 180f * 0.65f;
                 float priorityPenalty = candidate is ChoppableTree
                     ? (CraftingSystem.HasAnyWorkingTool(Inventory, "axe|stone_axe", out _) ? 0.35f : 0.95f)
-                    : (candidate is ForageableNode fn && !fn.CanHarvest ? 0.85f : 0f);
+                    : candidate is LightSwitchInteractable
+                        ? 0.28f
+                        : (candidate is ForageableNode fn && !fn.CanHarvest ? 0.85f : 0f);
                 float score = d + angleBias + priorityPenalty;
                 if (score < bestScore)
                 {
@@ -734,19 +777,20 @@ namespace LastBlock.Player
         {
             var target = FindBestInteractableTarget(out _);
 
-            if (IsCarryingGenerator)
+            if (IsCarryingHeavyObject)
             {
+                string carryLabel = IsCarryingGenerator ? "генератор" : "скриню";
                 if (target is DoorAndWindowInteractable door && !door.IsWindow && door.BarricadeTier == 0 && !door.IsLocked)
                 {
                     HighlightedInteractableTransform = door.transform;
                     ActiveInteractionPromptUk = door.IsOpen
-                        ? "[E] Зачинити двері | [ПКМ / B] Поставити генератор"
-                        : "[E] Відчинити двері ліктем | [ПКМ / B] Поставити генератор";
+                        ? $"[E] Зачинити двері | [ПКМ / B] Поставити {carryLabel}"
+                        : $"[E] Відчинити двері ліктем | [ПКМ / B] Поставити {carryLabel}";
                     return;
                 }
 
                 HighlightedInteractableTransform = null;
-                ActiveInteractionPromptUk = "[ПКМ / B / E] Поставити генератор на землю";
+                ActiveInteractionPromptUk = $"[ПКМ / B / E] Поставити {carryLabel} на землю";
                 return;
             }
 
@@ -775,10 +819,15 @@ namespace LastBlock.Player
             {
                 ActiveInteractionPromptUk = portal.GetPromptUk();
             }
+            else if (target is LightSwitchInteractable lightSwitch)
+            {
+                ActiveInteractionPromptUk = lightSwitch.GetPromptUk();
+            }
             else if (target is WorldContainer cont)
             {
                 int count = cont.Items.Count;
-                ActiveInteractionPromptUk = $"[E] Обшукати: {cont.ContainerTitleUk} ({(count > 0 ? count + " предм." : "порожньо")})";
+                string crateHint = cont.InferIsPortableCrate() ? " | [B / ПКМ] Підняти скриню" : string.Empty;
+                ActiveInteractionPromptUk = $"[E] Обшукати / Покласти: {cont.ContainerTitleUk} ({(count > 0 ? count + " предм." : "порожньо")}){crateHint}";
             }
             else if (target is WorldStation st)
             {
@@ -807,27 +856,35 @@ namespace LastBlock.Player
         {
             var target = FindBestInteractableTarget(out _);
 
-            if (IsCarryingGenerator)
+            if (IsCarryingHeavyObject)
             {
                 if (!secondaryAction && target is DoorAndWindowInteractable door && !door.IsWindow && door.BarricadeTier == 0 && !door.IsLocked)
                 {
                     door.Interact(Inventory, transform);
                     return;
                 }
-                TryDropCarriedGenerator();
+                TryDropCarriedObject();
                 return;
             }
 
             if (secondaryAction)
             {
-                // Prioritize nearby PortableGenerator or Door/Window even if a loot crate is closer!
+                // Prioritize nearby PortableGenerator, Door/Window barricading, or Portable Crate!
                 var nearGen = FindNearestGeneratorStation(1.95f);
                 var nearPortal = target as DoorAndWindowInteractable ?? FindNearestPortal(1.75f);
+                var nearCrate = (target is WorldContainer tc && tc.InferIsPortableCrate())
+                    ? tc
+                    : FindNearestPortableCrate(1.85f);
 
                 if (nearGen != null && (nearPortal == null ||
                     Vector2.Distance(transform.position, nearGen.transform.position) <= Vector2.Distance(transform.position, nearPortal.transform.position) + 0.25f))
                 {
                     TryPickupGenerator(nearGen);
+                }
+                else if (nearCrate != null && (nearPortal == null ||
+                    Vector2.Distance(transform.position, nearCrate.transform.position) <= Vector2.Distance(transform.position, nearPortal.transform.position)))
+                {
+                    TryPickupCrate(nearCrate);
                 }
                 else if (nearPortal != null)
                 {
@@ -840,7 +897,7 @@ namespace LastBlock.Player
                 }
                 else
                 {
-                    GameEvents.RaiseToast("Натисніть [ПКМ / B] біля генератора для перенесення або [B] біля вікон/дверей для барикади!", MoodleSeverity.Yellow);
+                    GameEvents.RaiseToast("Натисніть [ПКМ / B] біля генератора або скрині для перенесення, або [B] біля вікон/дверей для барикади!", MoodleSeverity.Yellow);
                 }
                 return;
             }
@@ -862,6 +919,10 @@ namespace LastBlock.Player
             if (target is DoorAndWindowInteractable doorWin)
             {
                 doorWin.Interact(Inventory, transform);
+            }
+            else if (target is LightSwitchInteractable lightSwitch)
+            {
+                lightSwitch.Interact();
             }
             else if (target is WorldContainer cont)
             {
@@ -906,6 +967,37 @@ namespace LastBlock.Player
             droppedCopy.Quantity = dropQty;
             GroundLootDrop.Spawn((Vector2)transform.position + AimDirection * 0.45f, droppedCopy);
             Inventory.RemoveSlotAt(slotIndex, dropQty);
+        }
+
+        /// <summary>
+        /// Transfers an item (1 unit or full stack) from the player's backpack into the currently open container
+        /// (crate, fridge, shelf, car trunk, corpse, etc.).
+        /// </summary>
+        public bool TransferInventorySlotToOpenContainer(int slotIndex, int amount = 1)
+        {
+            if (Inventory == null || OpenWorldContainer == null) return false;
+            if (slotIndex < 0 || slotIndex >= Inventory.Slots.Count) return false;
+            var item = Inventory.Slots[slotIndex];
+            if (item?.Definition == null || item.Quantity <= 0) return false;
+
+            int moveQty = Mathf.Clamp(amount, 1, item.Quantity);
+            var transferCopy = item.Clone();
+            transferCopy.Quantity = moveQty;
+
+            bool fullSuccess = OpenWorldContainer.TryDepositItem(transferCopy);
+            int moved = moveQty - transferCopy.Quantity;
+            if (moved > 0)
+            {
+                Inventory.RemoveSlotAt(slotIndex, moved);
+                AudioManager.Instance?.PlayUi();
+                UpdateEquippedSprite();
+            }
+
+            if (!fullSuccess)
+            {
+                GameEvents.RaiseToast($"Контейнер «{OpenWorldContainer.ContainerTitleUk}» заповнений (макс. {WorldContainer.MaxContainerSlots} слотів)!", MoodleSeverity.Yellow);
+            }
+            return moved > 0;
         }
 
         /// <summary>
@@ -1331,11 +1423,94 @@ namespace LastBlock.Player
             return true;
         }
 
-        private void NotifyHandsBusyWithGenerator()
+        private WorldContainer FindNearestPortableCrate(float maxRadius)
+        {
+            if (_city == null) return null;
+            WorldContainer best = null;
+            float bestDist = maxRadius;
+            Vector2 origin = transform.position;
+            for (int i = 0; i < _city.Containers.Count; i++)
+            {
+                var c = _city.Containers[i];
+                if (c == null || !c.InferIsPortableCrate()) continue;
+                float d = Vector2.Distance(origin, c.transform.position);
+                if (d <= bestDist && CanReachInteractable(origin, c))
+                {
+                    bestDist = d;
+                    best = c;
+                }
+            }
+            return best;
+        }
+
+        private float ComputeCrateCarrySpeedMultiplier()
+        {
+            float contentWeight = 0f;
+            for (int i = 0; i < CarriedCrateItems.Count; i++)
+                if (CarriedCrateItems[i] != null) contentWeight += CarriedCrateItems[i].TotalWeightKg;
+            return Mathf.Clamp(0.76f - contentWeight * 0.008f, 0.56f, 0.76f);
+        }
+
+        public bool TryPickupCrate(WorldContainer crate)
+        {
+            if (crate == null || _city == null || IsCarryingHeavyObject) return false;
+            if (!crate.InferIsPortableCrate())
+            {
+                GameEvents.RaiseToast("Цей контейнер занадто важкий або закріплений — можна переносити лише скрині та ящики.", MoodleSeverity.Yellow);
+                return false;
+            }
+
+            if (_city.PickupCrateContainer(crate, out var titleUk, out var contents))
+            {
+                IsCarryingCrate = true;
+                CarriedCrateTitleUk = titleUk;
+                CarriedCrateItems.Clear();
+                CarriedCrateItems.AddRange(contents);
+                OpenWorldContainer = null;
+                UpdateEquippedSprite();
+
+                AudioManager.Instance?.PlayAtPosition("barricade_hammer", transform.position, 0.45f, 14f, 0.10f);
+                AcousticSystem.Instance?.EmitSound(transform.position, 4.2f, "Підняття скрині", true);
+                GameEvents.RaiseToast($"Ви підняли «{titleUk}» ({CarriedCrateItems.Count} предм. усередині). [ПКМ / B] — поставити.", MoodleSeverity.Yellow);
+                return true;
+            }
+            return false;
+        }
+
+        public bool TryDropCarriedCrate()
+        {
+            if (!IsCarryingCrate || _city == null) return false;
+
+            var placed = _city.PlaceCarriedCrate(transform.position, AimDirection, CarriedCrateTitleUk, CarriedCrateItems);
+            if (placed == null)
+            {
+                GameEvents.RaiseToast("Немає вільного місця поруч, щоб поставити скриню!", MoodleSeverity.Yellow);
+                return false;
+            }
+
+            IsCarryingCrate = false;
+            CarriedCrateItems.Clear();
+            UpdateEquippedSprite();
+
+            AudioManager.Instance?.PlayAtPosition("barricade_hammer", placed.transform.position, 0.52f, 15f, 0.08f);
+            AcousticSystem.Instance?.EmitSound(placed.transform.position, 4.8f, "Встановлення скрині", true);
+            GameEvents.RaiseToast($"Скриню «{placed.ContainerTitleUk}» поставлено на землю.", MoodleSeverity.Green);
+            return true;
+        }
+
+        public bool TryDropCarriedObject()
+        {
+            if (IsCarryingGenerator) return TryDropCarriedGenerator();
+            if (IsCarryingCrate) return TryDropCarriedCrate();
+            return false;
+        }
+
+        private void NotifyHandsBusyWithCarry()
         {
             if (_handsFullToastCooldown > 0f) return;
             _handsFullToastCooldown = 1.4f;
-            GameEvents.RaiseToast("Руки зайняті генератором! Натисніть [ПКМ] або [B], щоб кинути його й дістати зброю!", MoodleSeverity.Red);
+            string itemLabel = IsCarryingGenerator ? "генератором" : "скринею";
+            GameEvents.RaiseToast($"Руки зайняті {itemLabel}! Натисніть [ПКМ] або [B], щоб поставити й звільнити руки.", MoodleSeverity.Red);
         }
 
         public void TriggerUnarmedAttackVisual(float duration = 0.28f)
@@ -1351,8 +1526,10 @@ namespace LastBlock.Player
 
             if (_carriedGeneratorSr != null)
                 _carriedGeneratorSr.enabled = IsCarryingGenerator;
+            if (_carriedCrateSr != null)
+                _carriedCrateSr.enabled = IsCarryingCrate;
 
-            if (IsCarryingGenerator)
+            if (IsCarryingHeavyObject)
             {
                 _sr.sprite = SpriteRegistry.GetSprite("Entities/player_unarmed");
                 return;
@@ -1370,7 +1547,7 @@ namespace LastBlock.Player
                         : eq.ItemId == "stone_axe" ? "Entities/player_stone_axe"
                         : eq.ItemId == "hammer" ? "Entities/player_hammer"
                         : eq.ItemId == "stone_hammer" ? "Entities/player_stone_hammer"
-                        : (eq.ItemId == "hoe" || eq.ItemId == "garden_hoe") ? "Entities/player_hoe"
+                        : eq.ItemId == "crowbar" ? "Entities/player_crowbar"
                         : "Entities/player_melee";
                 }
                 else if (eq.Definition.Category == ItemCategory.RangedWeapon)
@@ -1379,19 +1556,56 @@ namespace LastBlock.Player
                         : eq.ItemId == "shotgun" ? "Entities/player_shotgun"
                         : "Entities/player_rifle";
                 }
-                else if (eq.Definition.Category == ItemCategory.Tool)
+                else if (eq.Definition.Category == ItemCategory.Tool && eq.ItemId == "fishing_rod")
                 {
-                    if (eq.ItemId == "fishing_rod")
-                        spriteKey = "Entities/player_fishing_rod";
-                    else if (eq.ItemId == "hoe" || eq.ItemId == "garden_hoe")
-                        spriteKey = "Entities/player_hoe";
-                    else if (eq.ItemId == "hammer")
-                        spriteKey = "Entities/player_hammer";
-                    else if (eq.ItemId == "stone_hammer")
-                        spriteKey = "Entities/player_stone_hammer";
+                    spriteKey = "Entities/player_fishing_rod";
                 }
             }
             _sr.sprite = SpriteRegistry.GetSprite(spriteKey);
+        }
+
+        public void RestoreSavedState(
+            Vector2 position,
+            Vector2 aimDir,
+            MoveStance stance,
+            bool flashlightOn,
+            float flashlightBattery,
+            bool carryingGenerator,
+            string carriedGenTitleUk,
+            float carriedGenFuelHours,
+            bool carryingCrate = false,
+            string carriedCrateTitleUk = null,
+            IList<ItemInstance> carriedCrateItems = null)
+        {
+            transform.position = new Vector3(position.x, position.y, 0f);
+            if (_rb != null)
+            {
+                _rb.position = position;
+                _rb.linearVelocity = Vector2.zero;
+            }
+            SetAimDirection(aimDir.sqrMagnitude > 0.001f ? aimDir : Vector2.right);
+            CurrentStance = stance;
+            FlashlightBattery = Mathf.Clamp(flashlightBattery, 0f, 100f);
+            IsFlashlightOn = flashlightOn && FlashlightBattery > 0.1f;
+            if (_flashlight != null) _flashlight.enabled = IsFlashlightOn;
+            IsCarryingGenerator = carryingGenerator;
+            CarriedGeneratorTitleUk = carriedGenTitleUk ?? string.Empty;
+            CarriedGeneratorFuelHours = Mathf.Max(0f, carriedGenFuelHours);
+            IsCarryingCrate = carryingCrate && !carryingGenerator;
+            CarriedCrateTitleUk = string.IsNullOrWhiteSpace(carriedCrateTitleUk) ? "Ящик" : carriedCrateTitleUk;
+            CarriedCrateItems.Clear();
+            if (IsCarryingCrate && carriedCrateItems != null)
+            {
+                for (int i = 0; i < carriedCrateItems.Count; i++)
+                {
+                    if (carriedCrateItems[i] != null && carriedCrateItems[i].Definition != null && carriedCrateItems[i].Quantity > 0)
+                        CarriedCrateItems.Add(carriedCrateItems[i].Clone());
+                }
+            }
+            OpenWorldContainer = null;
+            _grabSlowTimer = 0f;
+            _postHitGraceTimer = 0f;
+            UpdateEquippedSprite();
         }
 
         public void SetAimDirection(Vector2 dir)
@@ -1456,7 +1670,7 @@ namespace LastBlock.Player
             HitSector sector = AnatomicalHealthSystem.ClassifyIncomingHitSector(AimDirection, incomingFromDir);
             float roll = deterministicRoll ?? Random.value;
 
-            bool handsFreeToGuard = !IsCarryingGenerator
+            bool handsFreeToGuard = !IsCarryingHeavyObject
                                     && OpenWorldContainer == null
                                     && !IsUiBlockingGameplay
                                     && (Combat == null || !Combat.IsReloading)

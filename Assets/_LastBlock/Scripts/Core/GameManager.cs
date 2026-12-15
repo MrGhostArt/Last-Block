@@ -19,16 +19,18 @@ namespace LastBlock.Core
         public static GameManager Instance { get; private set; }
 
         public SurvivalBalanceProfileSO ActiveBalanceProfile;
+        public int ActiveBalanceIndex { get; set; } = 1;
         public int CurrentDay { get; private set; } = 1;
         public float HourOfDay { get; private set; } = 8.5f; // Starts 08:30 AM
         public float TotalElapsedGameHours { get; private set; }
         public WeatherType CurrentWeather { get; private set; } = WeatherType.Overcast;
+        public int SurvivorCounter => _survivorCounter;
 
         public int WaterShutoffDay => ActiveBalanceProfile != null ? ActiveBalanceProfile.WaterShutoffDay : GameConstants.WaterShutoffDay;
         public int PowerShutoffDay => ActiveBalanceProfile != null ? ActiveBalanceProfile.PowerShutoffDay : GameConstants.PowerShutoffDay;
         public bool IsWaterUtilityOnline => CurrentDay < WaterShutoffDay;
         public bool IsPowerGridOnline => CurrentDay < PowerShutoffDay;
-        public bool IsNightTime => HourOfDay >= 20.5f || HourOfDay < 5.5f;
+        public bool IsNightTime => HourOfDay >= GameConstants.NightStartHour || HourOfDay < GameConstants.DayStartHour;
 
         public CityGenerator City { get; private set; }
         public PlayerController Player { get; private set; }
@@ -261,6 +263,114 @@ namespace LastBlock.Core
             Time.timeScale = 1f;
         }
 
+        public bool SaveAndReturnToMenu()
+        {
+            bool saved = SaveGameManager.SaveCurrentRun(this);
+            _isGameRunning = false;
+            Time.timeScale = 0f;
+            if (Player != null)
+                Player.OpenWorldContainer = null;
+            if (saved)
+                GameEvents.RaiseToast("Прогрес збережено!", MoodleSeverity.Green);
+            return saved;
+        }
+
+        public bool LoadSavedSurvivalRun()
+        {
+            var data = SaveGameManager.ReadSaveData();
+            if (data == null) return false;
+
+            ActiveBalanceIndex = Mathf.Clamp(data.BalanceIndex, 0, 2);
+            ActiveBalanceProfile = SurvivalBalanceProfileSO.CreateRuntimePreset(ActiveBalanceIndex);
+            _survivorCounter = Mathf.Max(2, data.SurvivorCounter);
+
+            CurrentDay = Mathf.Max(1, data.CurrentDay);
+            HourOfDay = Mathf.Clamp(data.HourOfDay, 0f, 23.99f);
+            TotalElapsedGameHours = Mathf.Max(0f, data.TotalElapsedGameHours);
+            CurrentWeather = data.CurrentWeather;
+            _weatherDurationHours = 7f;
+            _waterShutoffAnnounced = data.WaterShutoffAnnounced || !IsWaterUtilityOnline;
+            _powerShutoffAnnounced = data.PowerShutoffAnnounced || !IsPowerGridOnline;
+            _spoilageTickAccumulator = 0f;
+
+            City.LoadSector();
+            SaveGameManager.ApplyWorldState(this, data);
+            Lighting.Initialize(FindGlobalLight(), City.Buildings);
+
+            Player.Initialize(City, FieldOfView);
+            Player.Health.BindClock(() => (CurrentDay, HourOfDay));
+            Player.ResetForNewSurvivor(new Vector2(data.PlayerX, data.PlayerY), _survivorCounter);
+
+            // Restore Inventory
+            int slotCap = InventorySystem.BaseSlotCount + (data.HasBackpackEquipped ? InventorySystem.BackpackBonusSlots : 0);
+            var restoredSlots = new ItemInstance[slotCap];
+            if (data.InventorySlots != null)
+            {
+                for (int i = 0; i < data.InventorySlots.Count; i++)
+                {
+                    var se = data.InventorySlots[i];
+                    if (se != null && se.SlotIndex >= 0 && se.SlotIndex < slotCap)
+                        restoredSlots[se.SlotIndex] = se.Item;
+                }
+            }
+            Player.Inventory.RestoreSavedState(data.HasBackpackEquipped, data.ActiveHotbarIndex, restoredSlots);
+
+            // Restore Health & Telemetry & Player Transform/Flashlight/Generator Carry
+            Player.Health.RestoreSavedState(
+                data.CoreHealth, data.BloodMl, data.Pain, data.PainkillerSuppression,
+                data.SystemicSepsis, data.AntibioticShield, data.Stamina,
+                data.Hunger, data.Thirst, data.Energy, data.BodyTempC, data.ClothingWetness,
+                data.BodyZones);
+
+            Player.Telemetry.RestoreSavedState(
+                data.SurvivorCodeName, data.DaysSurvived, data.TotalHoursSurvived, data.DistanceWalkedMeters,
+                data.ZombiesNeutralized, data.WalkersKilled, data.SprintersKilled, data.HazmatsKilled,
+                data.ShotsFired, data.MeleeStrikes, data.BarricadesBuilt, data.TotalInjuriesSustained,
+                data.MedicalChart, data.DiscoveredLoreIds);
+
+            Player.RestoreSavedState(
+                new Vector2(data.PlayerX, data.PlayerY),
+                new Vector2(data.AimX, data.AimY),
+                data.Stance,
+                data.IsFlashlightOn,
+                data.FlashlightBattery,
+                data.IsCarryingGenerator,
+                data.CarriedGeneratorTitleUk,
+                data.CarriedGeneratorFuelHours,
+                data.IsCarryingCrate,
+                data.CarriedCrateTitleUk,
+                data.CarriedCrateItems);
+
+            FieldOfView.Bind(City.GridData, Player.transform);
+            FieldOfView.SetVisionParameters(Player.AimDirection, GameConstants.FovViewDistance);
+            FieldOfView.RebuildFovGeometry(Player.transform.position);
+
+            // Restore Zombies
+            Director.BindWithoutInitialSpawns(City.GridData, Player, FieldOfView);
+            if (data.Zombies != null)
+            {
+                for (int i = 0; i < data.Zombies.Count; i++)
+                {
+                    var sz = data.Zombies[i];
+                    var z = Director.SpawnZombie(new Vector2(sz.X, sz.Y), sz.Archetype);
+                    z.RestoreSavedHealth(sz.CurrentHealth);
+                }
+            }
+
+            var camFollow = Camera.main != null ? Camera.main.GetComponent<TopDownCameraFollow>() : null;
+            camFollow?.SnapImmediately();
+
+            Lighting.UpdateLighting(HourOfDay, CurrentWeather, IsPowerGridOnline);
+            if (AudioManager.Instance != null)
+                AudioManager.Instance.SetWeather(CurrentWeather);
+
+            _isGameRunning = true;
+            Time.timeScale = 1f;
+            GameEvents.RaiseToast($"Завантажено збереження: День {CurrentDay} ({data.SurvivorCodeName})", MoodleSeverity.Green);
+            GameEvents.RaiseTimeUpdated(CurrentDay, HourOfDay, CurrentWeather);
+            return true;
+        }
+
         public void SetPaused(bool paused)
         {
             Time.timeScale = paused ? 0f : 1f;
@@ -274,7 +384,10 @@ namespace LastBlock.Core
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
-            float deltaHours = dt / GameConstants.RealSecondsPerGameHour;
+            float secPerGameHour = IsNightTime
+                ? GameConstants.NightRealSecondsPerGameHour
+                : GameConstants.DayRealSecondsPerGameHour;
+            float deltaHours = dt / secPerGameHour;
             AdvanceClockByHours(deltaHours);
         }
 
@@ -395,6 +508,7 @@ namespace LastBlock.Core
         {
             _isGameRunning = false;
             Player?.Telemetry?.ArchivePermadeathRun(causeOfDeathUk);
+            SaveGameManager.DeleteSaveFile();
             Time.timeScale = 0f;
         }
 

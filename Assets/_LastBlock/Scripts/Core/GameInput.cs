@@ -16,6 +16,8 @@ namespace LastBlock.Core
     {
         public HudHandedness Handedness = HudHandedness.RightHanded;
         public float MasterVolume = 0.85f;
+        public float SfxVolume = 0.90f;
+        public float AmbientVolume = 0.78f;
         public bool ShowAcousticRings = true;
         public List<KeybindEntry> Keybinds = new List<KeybindEntry>();
     }
@@ -32,6 +34,8 @@ namespace LastBlock.Core
 
         public static HudHandedness Handedness { get; private set; } = HudHandedness.RightHanded;
         public static float MasterVolume { get; private set; } = 0.85f;
+        public static float SfxVolume { get; private set; } = 0.90f;
+        public static float AmbientVolume { get; private set; } = 0.78f;
         public static bool ShowAcousticRings { get; private set; } = true;
 
         public static void EnsureInitialized()
@@ -83,6 +87,20 @@ namespace LastBlock.Core
             EnsureInitialized();
             MasterVolume = Mathf.Clamp01(volume);
             AudioListener.volume = MasterVolume;
+            SaveSettings();
+        }
+
+        public static void SetSfxVolume(float volume)
+        {
+            EnsureInitialized();
+            SfxVolume = Mathf.Clamp01(volume);
+            SaveSettings();
+        }
+
+        public static void SetAmbientVolume(float volume)
+        {
+            EnsureInitialized();
+            AmbientVolume = Mathf.Clamp01(volume);
             SaveSettings();
         }
 
@@ -143,6 +161,8 @@ namespace LastBlock.Core
             {
                 Handedness = Handedness,
                 MasterVolume = MasterVolume,
+                SfxVolume = SfxVolume,
+                AmbientVolume = AmbientVolume,
                 ShowAcousticRings = ShowAcousticRings
             };
             foreach (var kvp in _bindings)
@@ -163,6 +183,8 @@ namespace LastBlock.Core
                 if (data == null) return;
                 Handedness = data.Handedness;
                 MasterVolume = Mathf.Clamp01(data.MasterVolume);
+                SfxVolume = data.SfxVolume <= 0.0001f && !json.Contains("SfxVolume") ? 0.90f : Mathf.Clamp01(data.SfxVolume);
+                AmbientVolume = data.AmbientVolume <= 0.0001f && !json.Contains("AmbientVolume") ? 0.78f : Mathf.Clamp01(data.AmbientVolume);
                 ShowAcousticRings = data.ShowAcousticRings;
                 AudioListener.volume = MasterVolume;
                 if (data.Keybinds != null)

@@ -50,25 +50,50 @@ namespace LastBlock.UI
         private GameActionKey? _awaitingRebindAction;
         private int _selectedBalanceIndex = 1; // 0 = Explorer, 1 = Hardcore GDD, 2 = Brutal Realism
         private bool _showLabDemoTools;
+        private bool _showMainMenuAudio;
+        private bool _hasCachedSaveSummary;
+        private bool _cachedHasSave;
+        private int _cachedSaveDay;
+        private float _cachedSaveHour;
+        private string _cachedSaveSurvivor = string.Empty;
 
         private Vector2 _craftScroll;
+        private Vector2 _containerScroll;
         private Vector2 _medWoundScroll;
         private Vector2 _medLogScroll;
         private Vector2 _loreScroll;
         private Vector2 _settingsScroll;
 
-        // Cached textures & styles
+        // Cached textures & styles (Tactical Open-Backpack & Field-Kit Theme)
         private bool _stylesInitialized;
         private Font _uiFont;
+        private Font _bodyFont;
         private Texture2D _texPanelBg;
         private Texture2D _texHeaderBg;
         private Texture2D _texSlotBg;
         private Texture2D _texSlotSelected;
         private Texture2D _texButtonNormal;
         private Texture2D _texButtonHover;
+        private Texture2D _texMenuBtnNormal;
+        private Texture2D _texMenuBtnHover;
+        private Texture2D _texMenuBtnPrimary;
+        private Texture2D _texMenuScrim;
+        private Texture2D _texMenuFireGlow;
+        private Texture2D _texMenuMist;
+        private Texture2D _texMenuCampfireBg;
         private Texture2D _texWhite;
+        private Texture2D _texCanvasBg;
+        private Texture2D _texCanvasFlap;
+        private Texture2D _texPocketRecess;
+        private Texture2D _texPocketSelected;
+        private Texture2D _texPocketLocked;
+        private Texture2D _texLeatherStrap;
+        private Texture2D _texParchmentBg;
+        private Texture2D _texMedPouchBg;
+        private Texture2D _texCrateBg;
         private Texture2D _minimapTex;
         private float _minimapRefreshTimer;
+        private bool _showMainMenuControls;
 
         // Procedural anatomical body silhouette (200x350) for Medical Modal
         private const int BodyTexW = 200;
@@ -82,10 +107,19 @@ namespace LastBlock.UI
 
         private GUIStyle _panelStyle;
         private GUIStyle _headerLabelStyle;
+        private GUIStyle _headerCenteredStyle;
         private GUIStyle _bodyLabelStyle;
         private GUIStyle _smallLabelStyle;
+        private GUIStyle _smallWrapStyle;
+        private GUIStyle _smallCenteredStyle;
+        private GUIStyle _barLabelStyle;
+        private GUIStyle _slotCountStyle;
         private GUIStyle _buttonStyle;
+        private GUIStyle _menuButtonStyle;
+        private GUIStyle _menuPrimaryButtonStyle;
         private GUIStyle _titleBannerStyle;
+        private GUIStyle _menuTitleStyle;
+        private GUIStyle _menuSubtitleStyle;
 
         private void OnEnable()
         {
@@ -173,7 +207,14 @@ namespace LastBlock.UI
                 }
             }
 
-            MoodleSystem.EvaluateMoodles(player.Health, player.Inventory, _moodles, player.IsCarryingGenerator, player.IsGrabbedByZombie);
+            MoodleSystem.EvaluateMoodles(
+                player.Health,
+                player.Inventory,
+                _moodles,
+                player.IsCarryingGenerator,
+                player.IsGrabbedByZombie,
+                player.IsCarryingCrate,
+                player.CarriedCrateItems.Count);
 
             _minimapRefreshTimer -= udt;
             if (_minimapRefreshTimer <= 0f && gm.City?.GridData != null)
@@ -205,14 +246,38 @@ namespace LastBlock.UI
             if (_stylesInitialized && _texWhite != null) return;
             _stylesInitialized = true;
 
-            _uiFont = Font.CreateDynamicFontFromOSFont(new[] { "Consolas", "Segoe UI", "Arial", "Tahoma" }, 15);
+            // Crisp industrial/survival Cyrillic font stack (Bahnschrift for headers/UI, Segoe UI for clean body text)
+            _uiFont = Font.CreateDynamicFontFromOSFont(new[] { "Bahnschrift", "Segoe UI Semibold", "Segoe UI", "Trebuchet MS", "Arial" }, 15);
+            _bodyFont = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Trebuchet MS", "Tahoma", "Arial" }, 13);
             _texWhite = MakeSolidTex(Color.white);
-            _texPanelBg = MakeBorderedTex(32, 32, GameConstants.ColorPanelBg, new Color(0.32f, 0.35f, 0.33f, 0.95f));
-            _texHeaderBg = MakeBorderedTex(32, 32, GameConstants.ColorPanelHeader, GameConstants.ColorOlive);
-            _texSlotBg = MakeBorderedTex(32, 32, GameConstants.ColorSlotBg, new Color(0.28f, 0.30f, 0.32f, 1f));
-            _texSlotSelected = MakeBorderedTex(32, 32, new Color(0.24f, 0.28f, 0.20f, 0.98f), GameConstants.MoodleYellow);
-            _texButtonNormal = MakeBorderedTex(32, 32, new Color(0.19f, 0.22f, 0.20f, 0.96f), GameConstants.ColorConcrete);
-            _texButtonHover = MakeBorderedTex(32, 32, GameConstants.ColorOlive, new Color(0.78f, 0.80f, 0.72f, 1f));
+            _texPanelBg = MakeWeaveTex(32, 32, new Color(0.115f, 0.130f, 0.112f, 0.96f), new Color(0.30f, 0.34f, 0.27f, 0.96f), 0.014f);
+            _texHeaderBg = MakeWeaveTex(32, 32, new Color(0.180f, 0.210f, 0.155f, 0.98f), new Color(0.45f, 0.48f, 0.36f, 1f), 0.016f);
+            _texSlotBg = MakePocketTex(32, 32, new Color(0.115f, 0.132f, 0.110f, 0.96f), new Color(0.26f, 0.29f, 0.24f, 1f));
+            _texSlotSelected = MakePocketTex(32, 32, new Color(0.22f, 0.27f, 0.18f, 0.98f), new Color(0.84f, 0.65f, 0.24f, 1f));
+            _texButtonNormal = MakeBorderedTex(32, 32, new Color(0.19f, 0.22f, 0.17f, 0.96f), new Color(0.44f, 0.46f, 0.38f, 1f));
+            _texButtonHover = MakeBorderedTex(32, 32, new Color(0.30f, 0.35f, 0.24f, 0.98f), new Color(0.86f, 0.72f, 0.34f, 1f));
+
+            // Sleek dark-charcoal & warm-ember main menu button textures (distinct from backpack UI)
+            _texMenuBtnNormal = MakeBorderedTex(32, 32, new Color(0.075f, 0.088f, 0.100f, 0.84f), new Color(0.26f, 0.30f, 0.34f, 0.88f));
+            _texMenuBtnHover = MakeBorderedTex(32, 32, new Color(0.16f, 0.13f, 0.10f, 0.94f), new Color(0.92f, 0.56f, 0.24f, 1f));
+            _texMenuBtnPrimary = MakeBorderedTex(32, 32, new Color(0.44f, 0.22f, 0.11f, 0.94f), new Color(0.95f, 0.60f, 0.28f, 1f));
+            _texMenuScrim = MakeHorizontalGradientTex(128, 4, new Color(0.025f, 0.032f, 0.042f, 0.88f), new Color(0.025f, 0.032f, 0.042f, 0.0f));
+            _texMenuFireGlow = MakeRadialGlowTex(128, new Color(1.0f, 0.50f, 0.14f, 1f));
+            _texMenuMist = MakeRadialGlowTex(128, new Color(0.56f, 0.66f, 0.76f, 1f));
+            _texMenuCampfireBg = Resources.Load<Texture2D>("Sprites/UI/menu_bg_campfire");
+
+            // Tactile open-backpack canvas, flap, stitched pockets, leather & dossier textures
+            _texCanvasBg = MakeWeaveTex(32, 32, new Color(0.175f, 0.205f, 0.145f, 0.98f), new Color(0.10f, 0.12f, 0.08f, 1f), 0.024f);
+            _texCanvasFlap = MakeWeaveTex(32, 32, new Color(0.225f, 0.260f, 0.182f, 0.99f), new Color(0.36f, 0.40f, 0.29f, 1f), 0.022f);
+            _texPocketRecess = MakePocketTex(32, 32, new Color(0.100f, 0.118f, 0.088f, 0.98f), new Color(0.28f, 0.32f, 0.23f, 0.95f));
+            _texPocketSelected = MakePocketTex(32, 32, new Color(0.245f, 0.285f, 0.175f, 0.99f), new Color(0.88f, 0.68f, 0.26f, 1f));
+            _texPocketLocked = MakeWeaveTex(32, 32, new Color(0.110f, 0.125f, 0.098f, 0.72f), new Color(0.22f, 0.24f, 0.19f, 0.75f), 0.015f);
+            _texLeatherStrap = MakeWeaveTex(16, 16, new Color(0.255f, 0.175f, 0.115f, 1f), new Color(0.15f, 0.10f, 0.06f, 1f), 0.018f);
+            _texParchmentBg = MakeWeaveTex(32, 32, new Color(0.155f, 0.146f, 0.122f, 0.98f), new Color(0.38f, 0.34f, 0.26f, 0.95f), 0.014f);
+            _texMedPouchBg = MakeWeaveTex(32, 32, new Color(0.128f, 0.142f, 0.138f, 0.98f), new Color(0.55f, 0.22f, 0.20f, 0.95f), 0.018f);
+            _texCrateBg = MakeWeaveTex(32, 32, new Color(0.148f, 0.136f, 0.116f, 0.98f), new Color(0.36f, 0.32f, 0.25f, 0.95f), 0.020f);
+
+            var zeroPad = new RectOffset(0, 0, 0, 0);
 
             _panelStyle = new GUIStyle(GUI.skin.box)
             {
@@ -224,25 +289,79 @@ namespace LastBlock.UI
             _headerLabelStyle = new GUIStyle(GUI.skin.label)
             {
                 font = _uiFont,
-                fontSize = 15,
+                fontSize = 14,
                 fontStyle = FontStyle.Bold,
-                normal = { textColor = new Color(0.86f, 0.88f, 0.82f, 1f) }
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.92f, 0.93f, 0.88f, 1f) }
+            };
+
+            _headerCenteredStyle = new GUIStyle(_headerLabelStyle)
+            {
+                alignment = TextAnchor.MiddleCenter
             };
 
             _bodyLabelStyle = new GUIStyle(GUI.skin.label)
             {
-                font = _uiFont,
+                font = _bodyFont,
                 fontSize = 13,
+                alignment = TextAnchor.UpperLeft,
                 wordWrap = true,
-                normal = { textColor = new Color(0.78f, 0.80f, 0.78f, 1f) }
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.84f, 0.86f, 0.83f, 1f) }
             };
 
             _smallLabelStyle = new GUIStyle(GUI.skin.label)
             {
+                font = _bodyFont,
+                fontSize = 11,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.76f, 0.79f, 0.76f, 1f) }
+            };
+
+            _smallWrapStyle = new GUIStyle(_smallLabelStyle)
+            {
+                alignment = TextAnchor.UpperLeft,
+                wordWrap = true,
+                fontSize = 12
+            };
+
+            _smallCenteredStyle = new GUIStyle(_smallLabelStyle)
+            {
+                alignment = TextAnchor.MiddleCenter
+            };
+
+            _barLabelStyle = new GUIStyle(GUI.skin.label)
+            {
                 font = _uiFont,
                 fontSize = 11,
-                wordWrap = true,
-                normal = { textColor = new Color(0.66f, 0.69f, 0.68f, 1f) }
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.96f, 0.97f, 0.94f, 1f) }
+            };
+
+            _slotCountStyle = new GUIStyle(GUI.skin.label)
+            {
+                font = _uiFont,
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.LowerRight,
+                wordWrap = false,
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.96f, 0.96f, 0.90f, 1f) }
             };
 
             _buttonStyle = new GUIStyle(GUI.skin.button)
@@ -251,10 +370,31 @@ namespace LastBlock.UI
                 fontSize = 13,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
                 border = new RectOffset(2, 2, 2, 2),
-                normal = { background = _texButtonNormal, textColor = new Color(0.90f, 0.92f, 0.88f, 1f) },
+                padding = new RectOffset(6, 6, 0, 0),
+                normal = { background = _texButtonNormal, textColor = new Color(0.92f, 0.93f, 0.89f, 1f) },
                 hover = { background = _texButtonHover, textColor = Color.white },
                 active = { background = _texSlotSelected, textColor = Color.white }
+            };
+
+            _menuButtonStyle = new GUIStyle(_buttonStyle)
+            {
+                fontSize = 14,
+                alignment = TextAnchor.MiddleLeft,
+                padding = new RectOffset(18, 12, 0, 0),
+                normal = { background = _texMenuBtnNormal, textColor = new Color(0.88f, 0.90f, 0.92f, 1f) },
+                hover = { background = _texMenuBtnHover, textColor = new Color(1f, 0.96f, 0.88f, 1f) },
+                active = { background = _texMenuBtnPrimary, textColor = Color.white }
+            };
+
+            _menuPrimaryButtonStyle = new GUIStyle(_menuButtonStyle)
+            {
+                fontSize = 15,
+                normal = { background = _texMenuBtnPrimary, textColor = new Color(1f, 0.97f, 0.92f, 1f) },
+                hover = { background = _texMenuBtnHover, textColor = Color.white },
+                active = { background = _texMenuBtnPrimary, textColor = Color.white }
             };
 
             _titleBannerStyle = new GUIStyle(GUI.skin.label)
@@ -263,7 +403,31 @@ namespace LastBlock.UI
                 fontSize = 28,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = new Color(0.88f, 0.90f, 0.84f, 1f) }
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.92f, 0.93f, 0.88f, 1f) }
+            };
+
+            _menuTitleStyle = new GUIStyle(GUI.skin.label)
+            {
+                font = _uiFont,
+                fontSize = 46,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.96f, 0.95f, 0.91f, 1f) }
+            };
+
+            _menuSubtitleStyle = new GUIStyle(GUI.skin.label)
+            {
+                font = _bodyFont,
+                fontSize = 13,
+                alignment = TextAnchor.UpperLeft,
+                wordWrap = true,
+                padding = zeroPad,
+                margin = zeroPad,
+                normal = { textColor = new Color(0.76f, 0.80f, 0.84f, 0.92f) }
             };
         }
 
@@ -372,170 +536,189 @@ namespace LastBlock.UI
             bool hovered = false;
             bool leftHanded = GameInput.Handedness == HudHandedness.LeftHanded;
 
-            // A. Compact Vitals Panel (Top-Left for RightHanded, Top-Right for LeftHanded)
+            // A. Biometric Field Wrist-Monitor (Top-Left for RightHanded, Top-Right for LeftHanded)
             Rect vitalsRect = leftHanded
-                ? new Rect(refW - 312f, 14f, 298f, 168f)
-                : new Rect(14f, 14f, 298f, 168f);
-            DrawSolidRect(vitalsRect, new Color(0.085f, 0.095f, 0.105f, 0.84f));
-            DrawRectOutline(vitalsRect, new Color(0.28f, 0.31f, 0.32f, 0.9f), 1f);
-            DrawSolidRect(new Rect(vitalsRect.x, vitalsRect.y, 4f, vitalsRect.height), GameConstants.ColorOlive);
+                ? new Rect(refW - 316f, 14f, 302f, 174f)
+                : new Rect(14f, 14f, 302f, 174f);
+            GUI.DrawTexture(vitalsRect, _texPanelBg);
+            DrawRectOutline(vitalsRect, new Color(0.36f, 0.40f, 0.31f, 0.95f), 1.5f);
+            DrawSolidRect(new Rect(vitalsRect.x, vitalsRect.y, 7f, vitalsRect.height), GameConstants.ColorOlive);
+            DrawStitchedBorder(new Rect(vitalsRect.x + 8f, vitalsRect.y + 3f, vitalsRect.width - 11f, vitalsRect.height - 6f), new Color(0.45f, 0.49f, 0.36f, 0.35f));
+            DrawRivets(vitalsRect, new Color(0.68f, 0.56f, 0.30f, 0.85f));
             hovered |= vitalsRect.Contains(guiMouse);
 
             var h = player.Health;
-            GUI.Label(new Rect(vitalsRect.x + 12, vitalsRect.y + 6, 278, 20),
-                $"БІОМОНІТОР // {player.Telemetry.SurvivorCodeName}", _headerLabelStyle);
+            GUI.Label(new Rect(vitalsRect.x + 15, vitalsRect.y + 6, 278, 22),
+                $"ПОЛЬОВИЙ МОНІТОР // {player.Telemetry.SurvivorCodeName}", _headerLabelStyle);
 
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 30, 276, 18),
+            DrawBar(new Rect(vitalsRect.x + 14, vitalsRect.y + 32, 276, 18),
                 $"ЗДОРОВ'Я: {h.CoreHealth:F0}/100", h.CoreHealth / 100f, GameConstants.MoodleRed);
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 52, 276, 17),
+            DrawBar(new Rect(vitalsRect.x + 14, vitalsRect.y + 54, 276, 17),
                 $"КРОВ: {h.BloodMl:F0} мл", h.BloodMl / 5000f, new Color(0.62f, 0.16f, 0.16f, 1f));
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 73, 276, 17),
+            DrawBar(new Rect(vitalsRect.x + 14, vitalsRect.y + 75, 276, 17),
                 $"ВИТРИВАЛІСТЬ: {h.Stamina:F0}%", h.Stamina / 100f, GameConstants.ColorOlive);
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 95, 134, 16),
+            DrawBar(new Rect(vitalsRect.x + 14, vitalsRect.y + 97, 134, 17),
                 $"СИТІСТЬ: {h.Hunger:F0}%", h.Hunger / 100f, new Color(0.68f, 0.50f, 0.22f, 1f));
-            DrawBar(new Rect(vitalsRect.x + 154, vitalsRect.y + 95, 134, 16),
+            DrawBar(new Rect(vitalsRect.x + 156, vitalsRect.y + 97, 134, 17),
                 $"ВОДА: {h.Thirst:F0}%", h.Thirst / 100f, new Color(0.26f, 0.50f, 0.64f, 1f));
-            DrawBar(new Rect(vitalsRect.x + 12, vitalsRect.y + 115, 134, 16),
+            DrawBar(new Rect(vitalsRect.x + 14, vitalsRect.y + 118, 134, 17),
                 $"ЕНЕРГІЯ: {h.Energy:F0}%", h.Energy / 100f, GameConstants.ColorConcrete);
-            DrawBar(new Rect(vitalsRect.x + 154, vitalsRect.y + 115, 134, 16),
+            DrawBar(new Rect(vitalsRect.x + 156, vitalsRect.y + 118, 134, 17),
                 $"ЛІХТАР [F]: {player.FlashlightBattery:F0}%", player.FlashlightBattery / 100f,
                 player.IsFlashlightOn ? GameConstants.MoodleYellow : GameConstants.ColorConcrete);
 
-            string envLine = $"{h.BodyTempC:F1}°C • Волог: {h.ClothingWetness:F0}% • {(player.IsInWater ? "У воді" : player.CurrentStance.ToUkrainian())}";
-            GUI.Label(new Rect(vitalsRect.x + 12, vitalsRect.y + 138, 276, 24), envLine, _smallLabelStyle);
+            string envLine = $"{h.BodyTempC:F1}°C  |  Вологість: {h.ClothingWetness:F0}%  |  {(player.IsInWater ? "У воді" : player.CurrentStance.ToUkrainian())}";
+            GUI.Label(new Rect(vitalsRect.x + 14, vitalsRect.y + 144, 276, 20), envLine, _smallLabelStyle);
 
-            // B. Sleek Center-Top Sector Clock, Tactical Radar & Objective Banner
-            Rect clockRect = new Rect((refW - 344f) * 0.5f, 14f, 344f, 148f);
-            DrawSolidRect(clockRect, new Color(0.085f, 0.095f, 0.105f, 0.84f));
-            DrawRectOutline(clockRect, new Color(0.28f, 0.31f, 0.32f, 0.9f), 1f);
+            // B. Rugged Field GPS Case (Center-Top Sector Clock, Tactical Radar & Objective Strip)
+            Rect clockRect = new Rect((refW - 366f) * 0.5f, 14f, 366f, 152f);
+            GUI.DrawTexture(clockRect, _texPanelBg);
+            DrawRectOutline(clockRect, new Color(0.38f, 0.42f, 0.34f, 0.95f), 1.5f);
+            DrawRivets(clockRect, new Color(0.56f, 0.58f, 0.54f, 0.80f));
             hovered |= clockRect.Contains(guiMouse);
 
             int hh = Mathf.FloorToInt(gm.HourOfDay) % 24;
             int mm = Mathf.FloorToInt((gm.HourOfDay - Mathf.Floor(gm.HourOfDay)) * 60f);
-            GUI.Label(new Rect(clockRect.x + 12, clockRect.y + 6, 320, 20),
-                $"СЕКТОР-7Д  •  ДЕНЬ {gm.CurrentDay}  •  {hh:D2}:{mm:D2}  ({gm.CurrentWeather.ToUkrainian()})", _headerLabelStyle);
+            string phaseTag = gm.IsNightTime ? "НІЧ" : "ДЕНЬ";
+            GUI.Label(new Rect(clockRect.x + 14, clockRect.y + 6, 338, 22),
+                $"ДЕНЬ {gm.CurrentDay}  •  {hh:D2}:{mm:D2} ({phaseTag})  •  {gm.CurrentWeather.ToUkrainian()}", _headerLabelStyle);
 
             // Zoomed local Radar square on left of center card
-            Rect mapRect = new Rect(clockRect.x + 10, clockRect.y + 30, 108, 108);
+            Rect mapRect = new Rect(clockRect.x + 12, clockRect.y + 32, 108, 108);
             DrawSolidRect(mapRect, new Color(0.05f, 0.06f, 0.07f, 1f));
             if (_minimapTex != null)
                 GUI.DrawTexture(mapRect, _minimapTex, ScaleMode.StretchToFill);
-            DrawRectOutline(mapRect, GameConstants.ColorOlive, 1f);
+            DrawRectOutline(mapRect, new Color(0.42f, 0.56f, 0.34f, 0.95f), 1.5f);
 
             // Infrastructure & Acoustics next to Minimap
-            float infoX = clockRect.x + 128;
-            DrawStatusPill(new Rect(infoX, clockRect.y + 32, 204, 20),
+            float infoX = clockRect.x + 130;
+            DrawStatusPill(new Rect(infoX, clockRect.y + 33, 222, 20),
                 gm.IsWaterUtilityOnline ? "ВОДА: АКТИВНА" : "ВОДА: ВИМКНЕНО",
                 gm.IsWaterUtilityOnline ? GameConstants.MoodleGreen : GameConstants.MoodleRed);
 
-            DrawStatusPill(new Rect(infoX, clockRect.y + 56, 204, 20),
-                gm.IsPowerGridOnline ? "СВІТЛО: АКТИВНЕ" : "СВІТЛО: КОЛАПС",
+            DrawStatusPill(new Rect(infoX, clockRect.y + 57, 222, 20),
+                gm.IsPowerGridOnline ? "СВІТЛО: МЕРЕЖА АКТИВНА" : "СВІТЛО: КОЛАПС (ГЕНЕРАТОР)",
                 gm.IsPowerGridOnline ? GameConstants.MoodleGreen : GameConstants.MoodleRed);
 
             float noiseR = AcousticSystem.Instance != null ? AcousticSystem.Instance.LastPlayerSoundRadius : 0f;
             Color noiseCol = noiseR >= 25f ? GameConstants.MoodleRed : noiseR >= 8f ? GameConstants.MoodleYellow : GameConstants.MoodleGreen;
-            DrawBar(new Rect(infoX, clockRect.y + 82, 204, 18),
+            DrawBar(new Rect(infoX, clockRect.y + 83, 222, 18),
                 $"ШУМ: {noiseR:F1} м", Mathf.Clamp01(noiseR / 45f), noiseCol);
 
             string locState = player.IsIndoors && !string.IsNullOrEmpty(player.CurrentBuildingNameUk)
-                ? $"📍 {player.CurrentBuildingNameUk}"
+                ? $"ЛОКАЦІЯ: {player.CurrentBuildingNameUk}"
                 : player.IsPeekingBuilding && !string.IsNullOrEmpty(player.PeekedBuildingNameUk)
-                    ? $"👁 Огляд: {player.PeekedBuildingNameUk}"
+                    ? $"ОГЛЯД: {player.PeekedBuildingNameUk}"
                     : player.IsInWater
-                        ? (player.IsInDeepWater ? "🌊 Глибока вода (брід)" : "🌊 Мілководдя (брід)")
-                        : "📍 Вулиці Сектора-7Д";
-            GUI.Label(new Rect(infoX, clockRect.y + 106, 206, 28), locState, _smallLabelStyle);
+                        ? (player.IsInDeepWater ? "ВОДА: Глибокий брід" : "ВОДА: Мілководдя")
+                        : "ЛОКАЦІЯ: Вулиці Сектора-7Д";
+            GUI.Label(new Rect(infoX, clockRect.y + 108, 222, 28), locState, _smallWrapStyle);
 
             // Active Survival Objective Pill directly below top-center card
             string objectiveText = EvaluateCurrentObjectiveUk(gm, player);
-            Rect objRect = new Rect((refW - 500f) * 0.5f, clockRect.yMax + 6f, 500f, 26f);
-            DrawSolidRect(objRect, new Color(0.08f, 0.095f, 0.105f, 0.80f));
+            Rect objRect = new Rect((refW - 540f) * 0.5f, clockRect.yMax + 6f, 540f, 26f);
+            DrawSolidRect(objRect, new Color(0.10f, 0.115f, 0.095f, 0.90f));
             Color objAccent = h.FindMostUrgentBleedingZone().HasValue ? GameConstants.MoodleRed : GameConstants.MoodleYellow;
-            DrawSolidRect(new Rect(objRect.x, objRect.y, 4f, objRect.height), objAccent);
-            GUI.Label(new Rect(objRect.x + 10f, objRect.y + 4f, objRect.width - 16f, 20f), objectiveText, _smallLabelStyle);
+            DrawSolidRect(new Rect(objRect.x, objRect.y, 5f, objRect.height), objAccent);
+            DrawRectOutline(objRect, new Color(0.32f, 0.35f, 0.28f, 0.85f), 1f);
+            GUI.Label(new Rect(objRect.x + 12f, objRect.y, objRect.width - 18f, objRect.height), objectiveText, _smallLabelStyle);
 
-            // C. Quick Navigation & Compact Status Moodlets (Opposite side of Vitals!)
-            float navX = leftHanded ? 14f : refW - 304f;
-            Rect navRect = new Rect(navX, 14f, 290f, 70f);
-            DrawSolidRect(navRect, new Color(0.085f, 0.095f, 0.105f, 0.84f));
-            DrawRectOutline(navRect, new Color(0.28f, 0.31f, 0.32f, 0.9f), 1f);
+            // C. Field-Kit Quick Clips & Compact Status Moodlets (Opposite side of Vitals!)
+            float navX = leftHanded ? 14f : refW - 310f;
+            Rect navRect = new Rect(navX, 14f, 296f, 74f);
+            GUI.DrawTexture(navRect, _texCanvasFlap);
+            DrawRectOutline(navRect, new Color(0.42f, 0.46f, 0.34f, 0.95f), 1.5f);
+            DrawStitchedBorder(new Rect(navRect.x + 3f, navRect.y + 3f, navRect.width - 6f, navRect.height - 6f), new Color(0.68f, 0.62f, 0.42f, 0.32f));
             hovered |= navRect.Contains(guiMouse);
 
-            if (GUI.Button(new Rect(navX + 8, 20, 134, 25), $"[{GameInput.GetBoundKey(GameActionKey.ToggleInventory)}] Інвентар", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 8, 20, 138, 27), $"[{GameInput.GetBoundKey(GameActionKey.ToggleInventory)}] Рюкзак", _buttonStyle))
                 ToggleGameplayModal(ActiveModalWindow.InventoryAndCraft, player);
-            if (GUI.Button(new Rect(navX + 148, 20, 134, 25), $"[{GameInput.GetBoundKey(GameActionKey.ToggleMedical)}] Медицина ({h.TotalActiveWoundCount})", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 150, 20, 138, 27), $"[{GameInput.GetBoundKey(GameActionKey.ToggleMedical)}] Аптечка ({h.TotalActiveWoundCount})", _buttonStyle))
                 ToggleGameplayModal(ActiveModalWindow.AnatomicalMedicine, player);
-            if (GUI.Button(new Rect(navX + 8, 50, 134, 25), $"[{GameInput.GetBoundKey(GameActionKey.ToggleJournal)}] Журнал", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 8, 51, 138, 27), $"[{GameInput.GetBoundKey(GameActionKey.ToggleJournal)}] Блокнот", _buttonStyle))
                 ToggleGameplayModal(ActiveModalWindow.ProfileAndJournal, player);
-            if (GUI.Button(new Rect(navX + 148, 50, 134, 25), "[Esc] Меню", _buttonStyle))
+            if (GUI.Button(new Rect(navX + 150, 51, 138, 27), "[Esc] Меню", _buttonStyle))
             {
                 CurrentModal = ActiveModalWindow.SettingsAndKeys;
                 gm.SetPaused(true);
             }
 
             // Compact Status Moodlets Stack (only show Yellow/Red warnings + up to 5 items so screen stays clean!)
-            float moodleY = 92f;
+            float moodleY = 96f;
             int shownMoodles = 0;
             for (int i = 0; i < _moodles.Count && shownMoodles < 5; i++)
             {
                 var m = _moodles[i];
                 if (m.Severity == MoodleSeverity.Green && _moodles.Count > 1) continue;
-                Rect mr = new Rect(navX, moodleY, 290f, 38f);
-                DrawSolidRect(mr, new Color(0.085f, 0.095f, 0.105f, 0.82f));
+                Rect mr = new Rect(navX, moodleY, 296f, 38f);
+                DrawSolidRect(mr, new Color(0.10f, 0.112f, 0.098f, 0.88f));
                 Color sevCol = GetSeverityColor(m.Severity);
                 DrawSolidRect(new Rect(mr.x, mr.y, 5f, mr.height), sevCol);
-                GUI.Label(new Rect(mr.x + 12, mr.y + 2, 272, 18), m.TitleUk, _headerLabelStyle);
-                GUI.Label(new Rect(mr.x + 12, mr.y + 18, 272, 18), m.DetailUk, _smallLabelStyle);
+                DrawRectOutline(mr, new Color(0.30f, 0.33f, 0.28f, 0.8f), 1f);
+                GUI.Label(new Rect(mr.x + 12, mr.y + 2, 276, 18), m.TitleUk, _headerLabelStyle);
+                GUI.Label(new Rect(mr.x + 12, mr.y + 18, 276, 18), m.DetailUk, _smallLabelStyle);
                 moodleY += 42f;
                 shownMoodles++;
             }
 
-            // D. Interaction Prompt above Hotbar
+            // D. Interaction Prompt above Tactical Belt
             if (!string.IsNullOrEmpty(player.ActiveInteractionPromptUk))
             {
-                Rect promptRect = new Rect((refW - 660f) * 0.5f, refH - 146f, 660f, 34f);
-                GUI.Box(promptRect, GUIContent.none, _panelStyle);
-                DrawSolidRect(new Rect(promptRect.x, promptRect.y, 4f, promptRect.height), GameConstants.MoodleYellow);
-                GUI.Label(new Rect(promptRect.x + 12, promptRect.y + 7, 636, 22), player.ActiveInteractionPromptUk, _headerLabelStyle);
+                Rect promptRect = new Rect((refW - 680f) * 0.5f, refH - 156f, 680f, 36f);
+                GUI.DrawTexture(promptRect, _texCanvasFlap);
+                DrawSolidRect(new Rect(promptRect.x, promptRect.y, 6f, promptRect.height), GameConstants.MoodleYellow);
+                DrawRectOutline(promptRect, new Color(0.75f, 0.60f, 0.25f, 0.85f), 1f);
+                GUI.Label(new Rect(promptRect.x + 14, promptRect.y, 654, promptRect.height), player.ActiveInteractionPromptUk, _headerLabelStyle);
             }
 
             // Reloading bar
             if (player.Combat != null && player.Combat.IsReloading)
             {
-                Rect relRect = new Rect((refW - 280f) * 0.5f, refH - 178f, 280f, 22f);
+                Rect relRect = new Rect((refW - 280f) * 0.5f, refH - 188f, 280f, 22f);
                 DrawBar(relRect, "ПЕРЕЗАРЯДКА ЗБРОЇ...", player.Combat.ReloadProgressNormalized, GameConstants.MoodleYellow);
             }
 
-            // E. Bottom 6-Slot Hotbar + Active Weapon Telemetry
-            float hotbarW = 6 * 68f + 220f;
-            float hotbarX = leftHanded ? refW - hotbarW - 24f : 24f;
-            if (!leftHanded) hotbarX = (refW - hotbarW) * 0.5f; // Centered standard, left/right shift when mirrored
+            // E. Bottom Tactical Belt Pouches (6 Quick-Access Pouches + Backpack Pouch Button + Active Holster)
+            float hotbarW = 6 * 68f + 312f;
+            float hotbarX = leftHanded ? refW - hotbarW - 24f : (refW - hotbarW) * 0.5f;
 
-            Rect hotbarPanel = new Rect(hotbarX, refH - 96f, hotbarW, 80f);
-            GUI.Box(hotbarPanel, GUIContent.none, _panelStyle);
+            // Olive webbing belt strap running behind the pouches
+            DrawSolidRect(new Rect(hotbarX - 14f, refH - 64f, hotbarW + 28f, 22f), new Color(0.14f, 0.17f, 0.11f, 0.94f));
+            DrawSolidRect(new Rect(hotbarX - 14f, refH - 61f, hotbarW + 28f, 2f), new Color(0.45f, 0.42f, 0.26f, 0.55f));
+            DrawSolidRect(new Rect(hotbarX - 14f, refH - 46f, hotbarW + 28f, 2f), new Color(0.45f, 0.42f, 0.26f, 0.55f));
+
+            Rect hotbarPanel = new Rect(hotbarX, refH - 102f, hotbarW, 88f);
+            GUI.DrawTexture(hotbarPanel, _texCanvasBg);
+            DrawRectOutline(hotbarPanel, new Color(0.36f, 0.40f, 0.29f, 0.95f), 1.5f);
+            DrawStitchedBorder(new Rect(hotbarPanel.x + 4f, hotbarPanel.y + 4f, hotbarPanel.width - 8f, hotbarPanel.height - 8f), new Color(0.65f, 0.58f, 0.38f, 0.35f));
             hovered |= hotbarPanel.Contains(guiMouse);
 
             var inv = player.Inventory;
             for (int i = 0; i < InventorySystem.HotbarSize; i++)
             {
-                Rect slotRect = new Rect(hotbarPanel.x + 10 + i * 66f, hotbarPanel.y + 10f, 60f, 60f);
+                Rect slotRect = new Rect(hotbarPanel.x + 12 + i * 66f, hotbarPanel.y + 14f, 60f, 62f);
                 bool active = inv.ActiveHotbarIndex == i;
-                GUI.DrawTexture(slotRect, active ? _texSlotSelected : _texSlotBg);
+                GUI.DrawTexture(slotRect, active ? _texPocketSelected : _texPocketRecess);
+                // Top pouch flap & brass snap stud
+                DrawSolidRect(new Rect(slotRect.x + 2, slotRect.y + 2, slotRect.width - 4, 8f),
+                    active ? new Color(0.34f, 0.38f, 0.22f, 0.9f) : new Color(0.19f, 0.22f, 0.16f, 0.85f));
+                DrawSolidRect(new Rect(slotRect.x + slotRect.width * 0.5f - 2.5f, slotRect.y + 4f, 5f, 4f),
+                    active ? new Color(0.92f, 0.74f, 0.30f, 1f) : new Color(0.55f, 0.50f, 0.36f, 0.85f));
 
                 var item = i < inv.Slots.Count ? inv.Slots[i] : null;
                 if (item?.Definition != null)
                 {
-                    DrawSpriteGui(new Rect(slotRect.x + 8, slotRect.y + 8, 44, 44), item.Definition.GetIcon());
+                    DrawSpriteGui(new Rect(slotRect.x + 9, slotRect.y + 12, 42, 42), item.Definition.GetIcon());
                     if (item.Quantity > 1)
-                        GUI.Label(new Rect(slotRect.x + 34, slotRect.y + 40, 26, 18), $"x{item.Quantity}", _smallLabelStyle);
+                        GUI.Label(new Rect(slotRect.x + 4, slotRect.y + 4, slotRect.width - 8, slotRect.height - 13), $"x{item.Quantity}", _slotCountStyle);
                     if (item.Definition.HasDurability)
                     {
                         float durPct = Mathf.Clamp01(item.Durability / item.Definition.MaxDurability);
-                        DrawSolidRect(new Rect(slotRect.x + 4, slotRect.y + 53, 52 * durPct, 4),
+                        DrawSolidRect(new Rect(slotRect.x + 4, slotRect.y + 55, 52 * durPct, 4),
                             durPct > 0.35f ? GameConstants.MoodleGreen : GameConstants.MoodleRed);
                     }
                 }
-                GUI.Label(new Rect(slotRect.x + 4, slotRect.y + 2, 18, 16), $"{i + 1}", _smallLabelStyle);
+                GUI.Label(new Rect(slotRect.x + 4, slotRect.y + 1, 18, 14), $"{i + 1}", _smallLabelStyle);
 
                 if (GUI.Button(slotRect, GUIContent.none, GUIStyle.none))
                 {
@@ -553,143 +736,331 @@ namespace LastBlock.UI
                 }
             }
 
-            // Equipped weapon info box inside hotbar
-            float wInfoX = hotbarPanel.x + 14 + InventorySystem.HotbarSize * 66f;
+            // Clickable Mini-Backpack Quick-Open Pouch right on the tactical belt!
+            float packBtnX = hotbarPanel.x + 14 + InventorySystem.HotbarSize * 66f;
+            Rect packBtnRect = new Rect(packBtnX, hotbarPanel.y + 12f, 82f, 64f);
+            GUI.DrawTexture(packBtnRect, _texCanvasFlap);
+            DrawRectOutline(packBtnRect, inv.IsOverencumbered ? GameConstants.MoodleRed : new Color(0.76f, 0.60f, 0.28f, 0.9f), 1.5f);
+            DrawBuckleStrap(new Rect(packBtnRect.x + 14f, packBtnRect.y + 2f, 8f, 20f));
+            DrawBuckleStrap(new Rect(packBtnRect.x + packBtnRect.width - 22f, packBtnRect.y + 2f, 8f, 20f));
+            GUI.Label(new Rect(packBtnRect.x + 2f, packBtnRect.y + 25f, 78f, 16f), "РЮКЗАК", _smallCenteredStyle);
+            GUI.Label(new Rect(packBtnRect.x + 2f, packBtnRect.y + 42f, 78f, 16f), $"{inv.CurrentWeightKg:F1}/{inv.MaxWeightKg:F0} кг", _smallCenteredStyle);
+            if (GUI.Button(packBtnRect, GUIContent.none, GUIStyle.none))
+                ToggleGameplayModal(ActiveModalWindow.InventoryAndCraft, player);
+
+            // Equipped weapon holster card inside belt
+            float wInfoX = packBtnRect.xMax + 10f;
             var eq = inv.GetActiveEquippedItem();
             if (eq?.Definition != null)
             {
-                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 10, 196, 20), eq.Definition.NameUk, _headerLabelStyle);
+                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 10, 204, 22), eq.Definition.NameUk, _headerLabelStyle);
                 if (eq.Definition.Category == ItemCategory.RangedWeapon)
                 {
                     int reserve = inv.CountAmmo(eq.Definition.RequiredAmmo);
-                    GUI.Label(new Rect(wInfoX, hotbarPanel.y + 32, 196, 20),
-                        $"Набої: {eq.AmmoInMag}/{eq.Definition.MagazineSize} (+{reserve}) [R]", _bodyLabelStyle);
-                    GUI.Label(new Rect(wInfoX, hotbarPanel.y + 52, 196, 18),
-                        $"Розкид: {(eq.Definition.BaseSpreadDegrees + h.AimSpreadPenaltyDegrees):F1}° | Стан: {eq.Durability:F0}%", _smallLabelStyle);
+                    GUI.Label(new Rect(wInfoX, hotbarPanel.y + 34, 204, 20),
+                        $"Набої: {eq.AmmoInMag}/{eq.Definition.MagazineSize} (+{reserve}) [R]", _smallLabelStyle);
+                    GUI.Label(new Rect(wInfoX, hotbarPanel.y + 54, 204, 18),
+                        $"Розкид: {(eq.Definition.BaseSpreadDegrees + h.AimSpreadPenaltyDegrees):F1}°  |  Стан: {eq.Durability:F0}%", _smallLabelStyle);
                 }
                 else
                 {
-                    GUI.Label(new Rect(wInfoX, hotbarPanel.y + 34, 196, 36),
-                        $"Вага: {inv.CurrentWeightKg:F1}/{inv.MaxWeightKg:F0} кг\n[V] Поштовх | [Q] Бинт", _smallLabelStyle);
+                    GUI.Label(new Rect(wInfoX, hotbarPanel.y + 34, 204, 38),
+                        $"Слоти: {inv.MaxSlots} ({(inv.HasBackpackEquipped ? "РД-54" : "Сумка")})\n[V] Поштовх  |  [Q] Бинт", _smallWrapStyle);
                 }
             }
             else
             {
-                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 12, 196, 20), "Без зброї (Рукопаш)", _headerLabelStyle);
-                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 34, 196, 36),
-                    $"Вага: {inv.CurrentWeightKg:F1}/{inv.MaxWeightKg:F0} кг\n[ЛКМ] Удар | [V] Поштовх", _smallLabelStyle);
+                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 10, 204, 22), "Вільні руки (Рукопаш)", _headerLabelStyle);
+                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 34, 204, 38),
+                    $"Слоти: {inv.MaxSlots} ({(inv.HasBackpackEquipped ? "РД-54" : "Сумка")})\n[ЛКМ] Удар  |  [V] Поштовх", _smallWrapStyle);
             }
 
             return hovered;
         }
 
         // ====================================================================
-        // 2. MODAL: GRID INVENTORY + CONTAINER LOOT + SURVIVAL CRAFTING
+        // 2. MODAL: OPEN TACTICAL BACKPACK + CONTAINER LOOT / FIELD WORKSHOP
         // ====================================================================
 
         private void DrawInventoryAndCraftingModal(float refW, float refH, PlayerController player)
         {
-            Rect win = new Rect((refW - 1080f) * 0.5f, (refH - 660f) * 0.5f, 1080f, 660f);
-            GUI.Box(win, GUIContent.none, _panelStyle);
-            DrawHeaderBar(new Rect(win.x, win.y, win.width, 38f), "ІНВЕНТАР, РЕСУРСИ ТА ВИЖИВАННЯ", () =>
+            // Subtle backdrop dim so the open rucksack pops cleanly over the world
+            DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.02f, 0.025f, 0.02f, 0.56f));
+
+            float totalW = 1160f;
+            float totalH = 740f;
+            float startX = (refW - totalW) * 0.5f;
+            float startY = Mathf.Max(20f, (refH - totalH) * 0.5f);
+
+            var inv = player.Inventory;
+
+            // --- LEFT SIDE: OPEN TACTICAL SURVIVAL BACKPACK ---
+            Rect packOuter = new Rect(startX, startY + 26f, 594f, totalH - 26f);
+
+            // Side canvas carry handle & compression straps protruding slightly from bag body
+            DrawSolidRect(new Rect(packOuter.x + 218f, startY + 4f, 158f, 24f), new Color(0.14f, 0.16f, 0.11f, 0.98f));
+            DrawRectOutline(new Rect(packOuter.x + 218f, startY + 4f, 158f, 24f), new Color(0.36f, 0.40f, 0.28f, 0.95f), 2f);
+            DrawSolidRect(new Rect(packOuter.x + 240f, startY + 12f, 114f, 12f), new Color(0.02f, 0.025f, 0.02f, 0.90f));
+            // Left & right side compression straps
+            GUI.DrawTexture(new Rect(packOuter.x - 10f, packOuter.y + 120f, 12f, 44f), _texLeatherStrap);
+            GUI.DrawTexture(new Rect(packOuter.x - 10f, packOuter.y + 320f, 12f, 44f), _texLeatherStrap);
+            GUI.DrawTexture(new Rect(packOuter.xMax - 2f, packOuter.y + 120f, 12f, 44f), _texLeatherStrap);
+            GUI.DrawTexture(new Rect(packOuter.xMax - 2f, packOuter.y + 320f, 12f, 44f), _texLeatherStrap);
+
+            // Main Olive-Drab Canvas Rucksack Body
+            GUI.DrawTexture(packOuter, _texCanvasBg);
+            DrawRectOutline(packOuter, new Color(0.08f, 0.10f, 0.06f, 1f), 2.5f);
+            DrawStitchedBorder(new Rect(packOuter.x + 6f, packOuter.y + 6f, packOuter.width - 12f, packOuter.height - 12f), new Color(0.68f, 0.62f, 0.42f, 0.42f));
+
+            // Top Folded-Back Backpack Flap with Two Leather Straps & Brass Buckles
+            Rect flapRect = new Rect(packOuter.x - 4f, packOuter.y - 6f, packOuter.width + 8f, 62f);
+            GUI.DrawTexture(flapRect, _texCanvasFlap);
+            DrawSolidRect(new Rect(flapRect.x, flapRect.yMax, flapRect.width, 6f), new Color(0f, 0f, 0f, 0.42f));
+            DrawRectOutline(flapRect, new Color(0.42f, 0.46f, 0.33f, 0.95f), 1.5f);
+            DrawStitchedBorder(new Rect(flapRect.x + 5f, flapRect.y + 5f, flapRect.width - 10f, flapRect.height - 10f), new Color(0.75f, 0.68f, 0.46f, 0.45f));
+
+            // Two signature buckled leather closure straps hanging over the open flap
+            DrawBuckleStrap(new Rect(flapRect.x + 42f, flapRect.y - 2f, 22f, 70f));
+            DrawBuckleStrap(new Rect(flapRect.xMax - 154f, flapRect.y - 2f, 22f, 70f));
+
+            // Stitched Velcro Name Patch centered on the flap
+            Rect patchRect = new Rect(flapRect.x + 86f, flapRect.y + 12f, 344f, 36f);
+            DrawSolidRect(patchRect, new Color(0.11f, 0.13f, 0.09f, 0.94f));
+            DrawRectOutline(patchRect, new Color(0.56f, 0.50f, 0.34f, 0.9f), 1f);
+            string bagTitle = inv.HasBackpackEquipped
+                ? "ВІДКРИТИЙ РЮКЗАК РД-54 (24 СЛОТИ)"
+                : "ПОХІДНА СУМКА ВЦІЛІЛОГО (16 СЛОТІВ)";
+            GUI.Label(new Rect(patchRect.x + 12f, patchRect.y, patchRect.width - 24f, patchRect.height), bagTitle, _headerCenteredStyle);
+
+            if (GUI.Button(new Rect(flapRect.xMax - 110f, flapRect.y + 14f, 92f, 32f), "Закрити", _buttonStyle))
             {
                 player.OpenWorldContainer = null;
                 CurrentModal = ActiveModalWindow.None;
-            });
+                AudioManager.Instance?.PlayUi();
+            }
 
-            var inv = player.Inventory;
-            float leftX = win.x + 18f;
-            float topY = win.y + 52f;
+            float innerX = packOuter.x + 20f;
+            float curY = packOuter.y + 66f;
+            float innerW = packOuter.width - 40f;
 
-            // Weight bar
+            // Military Stencil Load / Weight Tag
             Color wCol = inv.IsOverencumbered ? GameConstants.MoodleRed : inv.EncumbranceRatio > 0.8f ? GameConstants.MoodleYellow : GameConstants.ColorOlive;
-            DrawBar(new Rect(leftX, topY, 490f, 24f),
-                $"ЗАВАНТАЖЕНІСТЬ: {inv.CurrentWeightKg:F2} / {inv.MaxWeightKg:F1} кг {(inv.HasBackpackEquipped ? "(Рюкзак РД)" : "(Базовий)")}",
+            DrawBar(new Rect(innerX, curY, innerW, 24f),
+                $"НАВАНТАЖЕННЯ РЮКЗАКА: {inv.CurrentWeightKg:F2} / {inv.MaxWeightKg:F1} кг  •  {(inv.IsOverencumbered ? "ПЕРЕВАНТАЖЕННЯ!" : "В межах норми")}",
                 Mathf.Clamp01(inv.CurrentWeightKg / inv.MaxWeightKg), wCol);
+            curY += 32f;
 
-            // Slot Grid (4 columns x 6 rows max = 24 slots)
+            // --- COMPARTMENT 1: TOP ZIPPER QUICK-ACCESS POUCH (SLOTS 1..6) ---
+            DrawZipperStrip(new Rect(innerX, curY, innerW, 10f));
+            curY += 12f;
+            GUI.Label(new Rect(innerX + 2f, curY, innerW, 18f), "ШВИДКА КИШЕНЯ НА БЛИСКАВЦІ (ПОЯС [1–6])", _smallLabelStyle);
+            curY += 18f;
+
             int cols = 6;
-            float slotSize = 74f;
-            float gap = 8f;
-            for (int i = 0; i < inv.MaxSlots; i++)
+            float slotSize = 84f;
+            float gap = 10f;
+
+            Rect quickPocketBg = new Rect(innerX - 6f, curY - 4f, innerW + 12f, slotSize + 10f);
+            DrawSolidRect(quickPocketBg, new Color(0.08f, 0.095f, 0.068f, 0.72f));
+            DrawRectOutline(quickPocketBg, new Color(0.42f, 0.46f, 0.32f, 0.7f), 1f);
+
+            for (int c = 0; c < InventorySystem.HotbarSize; c++)
             {
-                int r = i / cols;
-                int c = i % cols;
-                Rect sr = new Rect(leftX + c * (slotSize + gap), topY + 38f + r * (slotSize + gap), slotSize, slotSize);
-                bool sel = _selectedInvSlot == i;
-                GUI.DrawTexture(sr, sel ? _texSlotSelected : _texSlotBg);
+                Rect sr = new Rect(innerX + c * (slotSize + gap), curY, slotSize, slotSize);
+                DrawBackpackSlot(sr, inv, player, c, isQuickSlot: true);
+            }
+            curY += slotSize + 16f;
 
-                var item = inv.Slots[i];
-                if (item?.Definition != null)
+            // --- COMPARTMENT 2: MAIN RUCKSACK CAVITY (SLOTS 7..16) + EXPANDED RD-54 LOWER POUCH (SLOTS 17..24) ---
+            string rmbHint = player.OpenWorldContainer != null
+                ? "ПКМ — ПОКЛАСТИ У КОНТЕЙНЕР, SHIFT+ПКМ — ВЕСЬ СТЕК"
+                : "ПКМ — ВИКОРИСТАТИ";
+            GUI.Label(new Rect(innerX + 2f, curY, innerW, 18f),
+                inv.HasBackpackEquipped
+                    ? $"ОСНОВНИЙ ВІДСІК РЮКЗАКА ({rmbHint})"
+                    : $"ОСНОВНИЙ ВІДСІК СУМКИ ({rmbHint})",
+                _smallLabelStyle);
+            curY += 18f;
+
+            float mainRowsH = 3 * slotSize + 2 * gap + 12f;
+            Rect mainCavityBg = new Rect(innerX - 6f, curY - 4f, innerW + 12f, mainRowsH);
+            DrawSolidRect(mainCavityBg, new Color(0.075f, 0.090f, 0.066f, 0.80f));
+            DrawStitchedBorder(mainCavityBg, new Color(0.54f, 0.50f, 0.36f, 0.45f));
+
+            // Always show 24 total grid positions (slots 6..23): slots 16..23 appear as locked expansion pouch until RD-54 backpack is equipped!
+            for (int i = InventorySystem.HotbarSize; i < InventorySystem.BaseSlotCount + InventorySystem.BackpackBonusSlots; i++)
+            {
+                int gridIdx = i - InventorySystem.HotbarSize;
+                int r = gridIdx / cols;
+                int c = gridIdx % cols;
+                Rect sr = new Rect(innerX + c * (slotSize + gap), curY + r * (slotSize + gap), slotSize, slotSize);
+
+                if (i < inv.MaxSlots)
                 {
-                    DrawSpriteGui(new Rect(sr.x + 11, sr.y + 8, 52, 52), item.Definition.GetIcon());
-                    if (item.Quantity > 1)
-                        GUI.Label(new Rect(sr.x + 42, sr.y + 52, 30, 18), $"x{item.Quantity}", _headerLabelStyle);
-                    if (item.Definition.IsPerishable && item.FreshnessHoursRemaining > 0f)
-                    {
-                        Color fCol = item.FreshnessHoursRemaining < 8f ? GameConstants.MoodleRed : GameConstants.MoodleGreen;
-                        DrawSolidRect(new Rect(sr.x + 4, sr.y + 66, 66 * Mathf.Clamp01(item.FreshnessHoursRemaining / item.Definition.ShelfLifeHours), 4), fCol);
-                    }
+                    DrawBackpackSlot(sr, inv, player, i, isQuickSlot: false);
                 }
-                if (i < InventorySystem.HotbarSize)
-                    GUI.Label(new Rect(sr.x + 4, sr.y + 2, 24, 16), $"[{i + 1}]", _smallLabelStyle);
-
-                if (GUI.Button(sr, GUIContent.none, GUIStyle.none))
+                else
                 {
-                    if (Event.current.button == 1 && item != null)
-                    {
-                        UseSelectedSlot(player, i);
-                    }
-                    _selectedInvSlot = i;
+                    GUI.DrawTexture(sr, _texPocketLocked);
+                    DrawRectOutline(sr, new Color(0.28f, 0.30f, 0.24f, 0.65f), 1f);
+                    GUI.Label(sr, "ЗАКР.", _smallCenteredStyle);
                 }
             }
 
-            // Selected Item Inspector below Grid
-            Rect inspRect = new Rect(leftX, topY + 380f, 490f, 206f);
-            GUI.Box(inspRect, GUIContent.none, _panelStyle);
+            if (!inv.HasBackpackEquipped)
+            {
+                Rect lockBanner = new Rect(innerX + 184f, curY + 2 * (slotSize + gap) + 24f, 354f, 32f);
+                DrawSolidRect(lockBanner, new Color(0.14f, 0.12f, 0.08f, 0.94f));
+                DrawRectOutline(lockBanner, new Color(0.75f, 0.58f, 0.24f, 0.85f), 1f);
+                GUI.Label(lockBanner, "Знайдіть Штурмовий рюкзак РД (+8 слотів, +12 кг)", _smallCenteredStyle);
+            }
+
+            curY += mainRowsH + 10f;
+
+            // --- BOTTOM ATTACHED UTILITY POCKET: SELECTED ITEM INSPECTOR ---
+            Rect inspRect = new Rect(innerX - 6f, curY, innerW + 12f, packOuter.yMax - curY - 14f);
+            GUI.DrawTexture(inspRect, _texCanvasFlap);
+            DrawRectOutline(inspRect, new Color(0.45f, 0.48f, 0.34f, 0.9f), 1.5f);
+            DrawStitchedBorder(new Rect(inspRect.x + 3f, inspRect.y + 3f, inspRect.width - 6f, inspRect.height - 6f), new Color(0.72f, 0.66f, 0.44f, 0.35f));
+
             var selItem = (_selectedInvSlot >= 0 && _selectedInvSlot < inv.Slots.Count) ? inv.Slots[_selectedInvSlot] : null;
             if (selItem?.Definition != null)
             {
-                GUI.Label(new Rect(inspRect.x + 12, inspRect.y + 8, 466, 22),
-                    $"{selItem.Definition.NameUk}  ({selItem.TotalWeightKg:F2} кг)", _headerLabelStyle);
-                string extra = selItem.Definition.IsPerishable && selItem.FreshnessHoursRemaining > 0
-                    ? $"\nСвіжість: ще {selItem.FreshnessHoursRemaining:F1} год."
-                    : selItem.Definition.HasDurability ? $"\nМіцність: {selItem.Durability:F0}/{selItem.Definition.MaxDurability:F0}" : "";
-                GUI.Label(new Rect(inspRect.x + 12, inspRect.y + 34, 466, 96),
-                    selItem.Definition.DescriptionUk + extra, _bodyLabelStyle);
+                Rect iconBox = new Rect(inspRect.x + 12f, inspRect.y + 12f, 68f, 68f);
+                GUI.DrawTexture(iconBox, _texPocketRecess);
+                DrawSpriteGui(new Rect(iconBox.x + 8f, iconBox.y + 8f, 52f, 52f), selItem.Definition.GetIcon());
 
-                if (GUI.Button(new Rect(inspRect.x + 12, inspRect.y + 148, 152, 36), "Використати / Взяти", _buttonStyle))
+                GUI.Label(new Rect(inspRect.x + 90f, inspRect.y + 10f, inspRect.width - 104f, 22f),
+                    $"{selItem.Definition.NameUk}  •  {selItem.TotalWeightKg:F2} кг  (x{selItem.Quantity})", _headerLabelStyle);
+                string extra = selItem.Definition.IsPerishable && selItem.FreshnessHoursRemaining > 0
+                    ? $"  |  Свіжість: {selItem.FreshnessHoursRemaining:F1} год"
+                    : selItem.Definition.HasDurability ? $"  |  Міцність: {selItem.Durability:F0}/{selItem.Definition.MaxDurability:F0}" : "";
+                GUI.Label(new Rect(inspRect.x + 90f, inspRect.y + 34f, inspRect.width - 104f, 62f),
+                    selItem.Definition.DescriptionUk + extra, _smallWrapStyle);
+
+                float btnY = inspRect.yMax - 42f;
+                if (player.OpenWorldContainer != null)
                 {
-                    UseSelectedSlot(player, _selectedInvSlot);
+                    if (GUI.Button(new Rect(inspRect.x + 12f, btnY, 174f, 32f), "Покласти (x1)", _buttonStyle))
+                    {
+                        player.TransferInventorySlotToOpenContainer(_selectedInvSlot, 1);
+                    }
+                    if (selItem.Quantity > 1)
+                    {
+                        if (GUI.Button(new Rect(inspRect.x + 194f, btnY, 186f, 32f), $"Покласти все (x{selItem.Quantity})", _buttonStyle))
+                        {
+                            player.TransferInventorySlotToOpenContainer(_selectedInvSlot, selItem.Quantity);
+                        }
+                    }
+                    else
+                    {
+                        if (GUI.Button(new Rect(inspRect.x + 194f, btnY, 186f, 32f), "Використати / Взяти", _buttonStyle))
+                        {
+                            UseSelectedSlot(player, _selectedInvSlot);
+                        }
+                    }
+                    if (GUI.Button(new Rect(inspRect.x + 388f, btnY, 166f, 32f), "Викинути (x1)", _buttonStyle))
+                    {
+                        player.DropInventorySlotToGround(_selectedInvSlot, 1);
+                        AudioManager.Instance?.PlayUi();
+                    }
                 }
-                if (GUI.Button(new Rect(inspRect.x + 172, inspRect.y + 148, 152, 36), "У швидкий слот [1]", _buttonStyle))
+                else
                 {
-                    inv.SwapSlots(_selectedInvSlot, inv.ActiveHotbarIndex);
-                    _selectedInvSlot = inv.ActiveHotbarIndex;
-                }
-                if (GUI.Button(new Rect(inspRect.x + 332, inspRect.y + 148, 144, 36), "Викинути (x1)", _buttonStyle))
-                {
-                    player.DropInventorySlotToGround(_selectedInvSlot, 1);
+                    if (GUI.Button(new Rect(inspRect.x + 12f, btnY, 174f, 32f), "Використати / Взяти", _buttonStyle))
+                    {
+                        UseSelectedSlot(player, _selectedInvSlot);
+                    }
+                    if (GUI.Button(new Rect(inspRect.x + 194f, btnY, 186f, 32f), $"На пояс [Слот {inv.ActiveHotbarIndex + 1}]", _buttonStyle))
+                    {
+                        inv.SwapSlots(_selectedInvSlot, inv.ActiveHotbarIndex);
+                        _selectedInvSlot = inv.ActiveHotbarIndex;
+                        AudioManager.Instance?.PlayUi();
+                    }
+                    if (GUI.Button(new Rect(inspRect.x + 388f, btnY, 166f, 32f), "Викинути (x1)", _buttonStyle))
+                    {
+                        player.DropInventorySlotToGround(_selectedInvSlot, 1);
+                        AudioManager.Instance?.PlayUi();
+                    }
                 }
             }
             else
             {
-                GUI.Label(new Rect(inspRect.x + 12, inspRect.y + 16, 460, 60),
-                    "Оберіть предмет у сітці (ПКМ — швидке використання).", _bodyLabelStyle);
+                string emptyHint = player.OpenWorldContainer != null
+                    ? "Оберіть предмет у рюкзаку, щоб покласти його у відкритий контейнер.\nПКМ — покласти x1  |  Shift + ПКМ — покласти весь стек."
+                    : "Оберіть комірку в рюкзаку для огляду предмета.\nПКМ по предмету — швидке використання або споживання.";
+                GUI.Label(new Rect(inspRect.x + 16f, inspRect.y + 18f, inspRect.width - 32f, 60f), emptyHint, _bodyLabelStyle);
             }
 
-            // RIGHT COLUMN:Either Open World Container OR Survival Crafting
-            float rightX = win.x + 530f;
-            Rect rightRect = new Rect(rightX, topY, 532f, 586f);
-            GUI.Box(rightRect, GUIContent.none, _panelStyle);
+            // --- RIGHT SIDE: OPEN CRATE / LOOT COMPARTMENT OR FIELD WORKSHOP MAT ---
+            float rightX = packOuter.xMax + 20f;
+            Rect rightRect = new Rect(rightX, startY + 26f, totalW - packOuter.width - 20f, totalH - 26f);
 
             if (player.OpenWorldContainer != null)
             {
+                GUI.DrawTexture(rightRect, _texCrateBg);
+                DrawRectOutline(rightRect, new Color(0.46f, 0.39f, 0.28f, 0.95f), 2f);
+                DrawRivets(rightRect, new Color(0.62f, 0.56f, 0.44f, 0.85f));
                 DrawOpenContainerPanel(rightRect, player, player.OpenWorldContainer);
             }
             else
             {
+                GUI.DrawTexture(rightRect, _texPanelBg);
+                DrawRectOutline(rightRect, new Color(0.36f, 0.42f, 0.34f, 0.95f), 2f);
+                DrawStitchedBorder(new Rect(rightRect.x + 5f, rightRect.y + 5f, rightRect.width - 10f, rightRect.height - 10f), new Color(0.55f, 0.62f, 0.46f, 0.32f));
                 DrawCraftingPanel(rightRect, player);
+            }
+        }
+
+        private void DrawBackpackSlot(Rect sr, InventorySystem inv, PlayerController player, int slotIdx, bool isQuickSlot)
+        {
+            bool sel = _selectedInvSlot == slotIdx;
+            GUI.DrawTexture(sr, sel ? _texPocketSelected : _texPocketRecess);
+
+            if (isQuickSlot)
+            {
+                DrawSolidRect(new Rect(sr.x + 2f, sr.y + 2f, sr.width - 4f, 14f), new Color(0.18f, 0.22f, 0.14f, 0.72f));
+                GUI.Label(new Rect(sr.x + 5f, sr.y + 1f, 30f, 16f), $"[{slotIdx + 1}]", _smallLabelStyle);
+            }
+
+            var item = slotIdx < inv.Slots.Count ? inv.Slots[slotIdx] : null;
+            if (item?.Definition != null)
+            {
+                DrawSpriteGui(new Rect(sr.x + 15f, sr.y + 14f, 54f, 54f), item.Definition.GetIcon());
+                if (item.Quantity > 1)
+                    GUI.Label(new Rect(sr.x + 4f, sr.y + 4f, sr.width - 9f, sr.height - 13f), $"x{item.Quantity}", _slotCountStyle);
+                if (item.Definition.IsPerishable && item.FreshnessHoursRemaining > 0f)
+                {
+                    Color fCol = item.FreshnessHoursRemaining < 8f ? GameConstants.MoodleRed : GameConstants.MoodleGreen;
+                    DrawSolidRect(new Rect(sr.x + 5f, sr.y + sr.height - 8f, (sr.width - 10f) * Mathf.Clamp01(item.FreshnessHoursRemaining / item.Definition.ShelfLifeHours), 4f), fCol);
+                }
+                else if (item.Definition.HasDurability)
+                {
+                    float durPct = Mathf.Clamp01(item.Durability / Mathf.Max(1f, item.Definition.MaxDurability));
+                    DrawSolidRect(new Rect(sr.x + 5f, sr.y + sr.height - 8f, (sr.width - 10f) * durPct, 4f),
+                        durPct > 0.35f ? GameConstants.MoodleGreen : GameConstants.MoodleRed);
+                }
+            }
+
+            if (GUI.Button(sr, GUIContent.none, GUIStyle.none))
+            {
+                if (Event.current.button == 1 && item != null)
+                {
+                    if (player.OpenWorldContainer != null)
+                    {
+                        bool shift = Event.current.shift;
+                        player.TransferInventorySlotToOpenContainer(slotIdx, shift ? item.Quantity : 1);
+                    }
+                    else
+                    {
+                        UseSelectedSlot(player, slotIdx);
+                    }
+                }
+                else
+                {
+                    AudioManager.Instance?.PlayUi();
+                }
+                _selectedInvSlot = slotIdx;
             }
         }
 
@@ -705,45 +1076,61 @@ namespace LastBlock.UI
 
         private void DrawOpenContainerPanel(Rect area, PlayerController player, WorldContainer cont)
         {
-            GUI.Label(new Rect(area.x + 14, area.y + 10, 340, 24),
-                $"ОБШУК: {cont.ContainerTitleUk.ToUpper()}", _headerLabelStyle);
+            // Metal crate latch header bar
+            DrawSolidRect(new Rect(area.x + 2f, area.y + 2f, area.width - 4f, 44f), new Color(0.20f, 0.18f, 0.14f, 0.96f));
+            DrawSolidRect(new Rect(area.x + 2f, area.y + 44f, area.width - 4f, 2f), new Color(0.56f, 0.48f, 0.34f, 0.85f));
+            GUI.Label(new Rect(area.x + 16, area.y + 2f, area.width - 196f, 42f),
+                $"ВІДКРИТО: {cont.ContainerTitleUk.ToUpper()}", _headerLabelStyle);
 
-            if (GUI.Button(new Rect(area.x + 360, area.y + 8, 158, 28), "Забрати все", _buttonStyle))
+            if (GUI.Button(new Rect(area.xMax - 174f, area.y + 9f, 160f, 28f), "Забрати все в рюкзак", _buttonStyle))
             {
                 for (int i = cont.Items.Count - 1; i >= 0; i--)
                 {
                     if (player.Inventory.TryAddItem(cont.Items[i]))
                         cont.Items.RemoveAt(i);
                 }
+                AudioManager.Instance?.PlayUi();
             }
+
+            float y = area.y + 54f;
+            DrawStatusPill(new Rect(area.x + 14f, y, area.width - 28f, 22f),
+                $"МІСТКІСТЬ: {cont.Items.Count}/{WorldContainer.MaxContainerSlots} слотів  •  Вага: {cont.TotalContentsWeightKg:F1} кг  (ПКМ по рюкзаку — покласти)",
+                GameConstants.ColorOlive);
+            y += 28f;
 
             if (cont.IsRefrigerated)
             {
                 bool powered = GameManager.Instance != null && GameManager.Instance.IsPowerGridOnline;
-                GUI.Label(new Rect(area.x + 14, area.y + 38, 490, 20),
-                    powered ? "Холодильна камера працює (продукти зберігають свіжість)." : "Знеструмлено! Їжа всередині швидко псується.",
-                    _smallLabelStyle);
+                DrawStatusPill(new Rect(area.x + 14f, y, area.width - 28f, 22f),
+                    powered ? "Холодильна камера працює (продукти свіжі)" : "Знеструмлено! Їжа всередині швидко псується",
+                    powered ? GameConstants.MoodleGreen : GameConstants.MoodleRed);
+                y += 28f;
             }
 
-            float y = area.y + 68f;
+            float listH = (area.yMax - 56f) - y;
             if (cont.Items.Count == 0)
             {
-                GUI.Label(new Rect(area.x + 14, y, 400, 30), "Контейнер порожній.", _bodyLabelStyle);
+                GUI.Label(new Rect(area.x + 16, y + 8f, area.width - 32f, 46f),
+                    "Контейнер порожній.\nНатисніть ПКМ по предмету в рюкзаку або кнопку «Покласти», щоб скласти речі сюди.", _bodyLabelStyle);
             }
             else
             {
+                Rect viewRect = new Rect(area.x + 12f, y, area.width - 24f, Mathf.Max(60f, listH));
+                Rect contentRect = new Rect(0f, 0f, viewRect.width - 20f, cont.Items.Count * 62f + 6f);
+                _containerScroll = GUI.BeginScrollView(viewRect, _containerScroll, contentRect);
+
                 for (int i = 0; i < cont.Items.Count; i++)
                 {
                     var it = cont.Items[i];
                     if (it?.Definition == null) continue;
-                    Rect row = new Rect(area.x + 12, y, 508f, 54f);
-                    GUI.DrawTexture(row, _texSlotBg);
-                    DrawSpriteGui(new Rect(row.x + 8, row.y + 7, 40, 40), it.Definition.GetIcon());
-                    GUI.Label(new Rect(row.x + 58, row.y + 6, 310, 20),
+                    Rect row = new Rect(2f, i * 62f, contentRect.width - 4f, 56f);
+                    GUI.DrawTexture(row, _texPocketRecess);
+                    DrawSpriteGui(new Rect(row.x + 8f, row.y + 8f, 40f, 40f), it.Definition.GetIcon());
+                    GUI.Label(new Rect(row.x + 58f, row.y + 6f, row.width - 178f, 20f),
                         $"{it.Definition.NameUk} x{it.Quantity} ({it.TotalWeightKg:F2} кг)", _headerLabelStyle);
-                    GUI.Label(new Rect(row.x + 58, row.y + 26, 310, 22), it.Definition.DescriptionUk, _smallLabelStyle);
+                    GUI.Label(new Rect(row.x + 58f, row.y + 27f, row.width - 178f, 22f), it.Definition.DescriptionUk, _smallLabelStyle);
 
-                    if (GUI.Button(new Rect(row.x + 382, row.y + 11, 116, 32), "Взяти", _buttonStyle))
+                    if (GUI.Button(new Rect(row.xMax - 114f, row.y + 12f, 106f, 32f), "У рюкзак", _buttonStyle))
                     {
                         if (player.Inventory.TryAddItem(it))
                         {
@@ -752,46 +1139,64 @@ namespace LastBlock.UI
                             break;
                         }
                     }
-                    y += 60f;
                 }
+
+                GUI.EndScrollView();
             }
 
-            if (GUI.Button(new Rect(area.x + 14, area.y + area.height - 44f, 220f, 32f), "Перейти до Крафту ->", _buttonStyle))
+            float botBtnY = area.yMax - 46f;
+            if (GUI.Button(new Rect(area.x + 14f, botBtnY, 236f, 32f), "Польова майстерня (Крафт) ->", _buttonStyle))
             {
                 player.OpenWorldContainer = null;
+                AudioManager.Instance?.PlayUi();
+            }
+
+            if (cont.InferIsPortableCrate())
+            {
+                if (GUI.Button(new Rect(area.xMax - 238f, botBtnY, 224f, 32f), "Підняти скриню в руки [B]", _buttonStyle))
+                {
+                    if (player.TryPickupCrate(cont))
+                    {
+                        CurrentModal = ActiveModalWindow.None;
+                    }
+                }
             }
         }
 
         private void DrawCraftingPanel(Rect area, PlayerController player)
         {
             string heatStatus = player.IsNearHeatSource ? "ВОГНИЩЕ ПОРУЧ (Активне)" : "Немає вогню поруч";
-            GUI.Label(new Rect(area.x + 14, area.y + 10, 330, 22), "КРАФТ, КИП'ЯТІННЯ ТА РЕМОНТ", _headerLabelStyle);
-            DrawStatusPill(new Rect(area.x + 315, area.y + 8, 204, 24), heatStatus,
+            DrawSolidRect(new Rect(area.x + 2f, area.y + 2f, area.width - 4f, 44f), new Color(0.16f, 0.19f, 0.14f, 0.96f));
+            DrawSolidRect(new Rect(area.x + 2f, area.y + 44f, area.width - 4f, 2f), new Color(0.46f, 0.50f, 0.36f, 0.85f));
+            GUI.Label(new Rect(area.x + 16, area.y + 12, 300, 22), "ПОЛЬОВА МАЙСТЕРНЯ ТА КРАФТ", _headerLabelStyle);
+            DrawStatusPill(new Rect(area.xMax - 224f, area.y + 10f, 210f, 24f), heatStatus,
                 player.IsNearHeatSource ? GameConstants.MoodleGreen : GameConstants.ColorConcrete);
 
-            if (GUI.Button(new Rect(area.x + 14, area.y + 40, 504, 30),
-                "Відремонтувати зброю в руках (1x Скотч або 2x Металобрухт)", _buttonStyle))
+            if (GUI.Button(new Rect(area.x + 14, area.y + 54, area.width - 28f, 32),
+                "Польовий ремонт зброї в руках (1x Скотч або 2x Металобрухт)", _buttonStyle))
             {
                 CraftingSystem.TryRepairEquippedWeapon(player.Inventory);
             }
 
             var recipes = CraftingSystem.Recipes;
-            Rect viewRect = new Rect(area.x + 10, area.y + 78, 512f, 496f);
-            Rect contentRect = new Rect(0, 0, 490f, recipes.Count * 82f + 10f);
+            float viewY = area.y + 94f;
+            float viewH = area.height - 108f;
+            Rect viewRect = new Rect(area.x + 12f, viewY, area.width - 24f, viewH);
+            Rect contentRect = new Rect(0, 0, viewRect.width - 22f, recipes.Count * 82f + 10f);
             _craftScroll = GUI.BeginScrollView(viewRect, _craftScroll, contentRect);
 
             for (int i = 0; i < recipes.Count; i++)
             {
                 var r = recipes[i];
-                Rect card = new Rect(4, i * 82f, 482f, 76f);
+                Rect card = new Rect(4, i * 82f, contentRect.width - 8f, 76f);
                 bool canMake = CraftingSystem.CanCraft(r, player.Inventory, player.IsNearHeatSource, out string failReason);
-                GUI.DrawTexture(card, canMake ? _texSlotSelected : _texSlotBg);
+                GUI.DrawTexture(card, canMake ? _texPocketSelected : _texPocketRecess);
 
                 var resDef = ItemDatabase.Get(r.ResultItemId);
                 if (resDef != null)
                     DrawSpriteGui(new Rect(card.x + 8, card.y + 14, 46, 46), resDef.GetIcon());
 
-                GUI.Label(new Rect(card.x + 62, card.y + 6, 296, 20), r.TitleUk, _headerLabelStyle);
+                GUI.Label(new Rect(card.x + 62, card.y + 6, card.width - 182f, 20), r.TitleUk, _headerLabelStyle);
 
                 string ingText = "";
                 for (int k = 0; k < r.Ingredients.Count; k++)
@@ -802,10 +1207,10 @@ namespace LastBlock.UI
                 }
                 if (r.RequiresHeatSource) ingText += " [Вогонь]";
 
-                GUI.Label(new Rect(card.x + 62, card.y + 26, 296, 44),
-                    $"{ingText}\n{(canMake ? r.DescriptionUk : failReason)}", _smallLabelStyle);
+                GUI.Label(new Rect(card.x + 62, card.y + 26, card.width - 182f, 44),
+                    $"{ingText}\n{(canMake ? r.DescriptionUk : failReason)}", _smallWrapStyle);
 
-                if (GUI.Button(new Rect(card.x + 368, card.y + 20, 104, 36), "Створити", _buttonStyle))
+                if (GUI.Button(new Rect(card.xMax - 112f, card.y + 20, 102, 36), "Створити", _buttonStyle))
                 {
                     CraftingSystem.ExecuteCraft(r, player.Inventory, player.IsNearHeatSource);
                 }
@@ -820,18 +1225,28 @@ namespace LastBlock.UI
 
         private void DrawAnatomicalMedicineModal(float refW, float refH, PlayerController player)
         {
-            Rect win = new Rect((refW - 960f) * 0.5f, (refH - 620f) * 0.5f, 960f, 620f);
-            GUI.Box(win, GUIContent.none, _panelStyle);
-            DrawHeaderBar(new Rect(win.x, win.y, win.width, 38f),
-                "АНАТОМІЧНА МЕДИЦИНА (6 ЗОН ТІЛА) ТА ХІРУРГІЯ", () => CurrentModal = ActiveModalWindow.None);
+            DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.02f, 0.02f, 0.02f, 0.56f));
+            Rect win = new Rect((refW - 976f) * 0.5f, (refH - 634f) * 0.5f, 976f, 634f);
+            GUI.DrawTexture(win, _texMedPouchBg);
+            DrawRectOutline(win, new Color(0.68f, 0.24f, 0.20f, 0.96f), 2f);
+            DrawStitchedBorder(new Rect(win.x + 6f, win.y + 6f, win.width - 12f, win.height - 12f), new Color(0.84f, 0.34f, 0.28f, 0.38f));
+
+            // IFAK Trauma-Pouch Header with Red Cross emblem
+            DrawHeaderBar(new Rect(win.x + 44f, win.y + 2f, win.width - 46f, 40f),
+                "ПОЛЬОВА АПТЕЧКА ІФАК // АНАТОМІЧНА МЕДИЦИНА (6 ЗОН)", () => CurrentModal = ActiveModalWindow.None);
+            Rect crossBadge = new Rect(win.x + 2f, win.y + 2f, 42f, 40f);
+            DrawSolidRect(crossBadge, new Color(0.72f, 0.16f, 0.14f, 1f));
+            DrawSolidRect(new Rect(crossBadge.x + 17f, crossBadge.y + 9f, 8f, 22f), Color.white);
+            DrawSolidRect(new Rect(crossBadge.x + 10f, crossBadge.y + 16f, 22f, 8f), Color.white);
 
             var h = player.Health;
             var inv = player.Inventory;
 
             // Left Side: Realistic Anatomical Human Silhouette Paperdoll (clinical survival style)
-            Rect bodyBox = new Rect(win.x + 20, win.y + 54, 380, 546);
-            GUI.Box(bodyBox, GUIContent.none, _panelStyle);
-            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 10, 352, 22), "АНАТОМІЧНА СХЕМА ТІЛА (КЛІК ПО ЗОНІ)", _headerLabelStyle);
+            Rect bodyBox = new Rect(win.x + 20, win.y + 56, 384, 558);
+            GUI.DrawTexture(bodyBox, _texPocketRecess);
+            DrawRectOutline(bodyBox, new Color(0.32f, 0.36f, 0.35f, 0.9f), 1f);
+            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 10, 356, 22), "АНАТОМІЧНА СХЕМА ТІЛА (КЛІК ПО ЗОНІ)", _headerLabelStyle);
 
             Rect figureStage = new Rect(bodyBox.x + 12, bodyBox.y + 36, 356, 376);
             DrawSolidRect(figureStage, new Color(0.068f, 0.080f, 0.090f, 0.96f));
@@ -937,7 +1352,7 @@ namespace LastBlock.UI
                     GUI.Label(new Rect(wr.x + 12, wr.y + 26, 452, 32),
                         $"Кровотеча: {w.EffectiveBleedMlPerSec:F1} мл/с | Дезінфекція: {(w.IsDisinfected ? "Так" : "Ні")}\n" +
                         $"Локальна інфекція: {w.LocalInfection:F0}% | Загоєння: {w.HealProgress:F0}%",
-                        _smallLabelStyle);
+                        _smallWrapStyle);
                     wy += 68f;
                 }
             }
@@ -1091,7 +1506,7 @@ namespace LastBlock.UI
             Rect dot = new Rect(pos.x - 9f, pos.y - 9f, 18f, 18f);
             DrawSolidRect(dot, badgeCol);
             DrawRectOutline(dot, Color.black, 1f);
-            GUI.Label(new Rect(dot.x + 4f, dot.y + 1f, 12f, 16f), symbol, _smallLabelStyle);
+            GUI.Label(dot, symbol, _smallCenteredStyle);
         }
 
         private static string GetZoneShortWoundTag(BodyZoneStatus status)
@@ -1358,19 +1773,32 @@ namespace LastBlock.UI
 
         private void DrawProfileAndJournalModal(float refW, float refH, GameManager gm, PlayerController player)
         {
-            Rect win = new Rect((refW - 960f) * 0.5f, (refH - 620f) * 0.5f, 960f, 620f);
-            GUI.Box(win, GUIContent.none, _panelStyle);
-            DrawHeaderBar(new Rect(win.x, win.y, win.width, 38f),
-                "ОСОБОВА СПРАВА ВЦІЛІЛОГО, МЕДИЧНИЙ ЛИСТ ТА АРХІВ СЕКТОРА", () => CurrentModal = ActiveModalWindow.None);
+            DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.02f, 0.02f, 0.02f, 0.56f));
+            Rect win = new Rect((refW - 980f) * 0.5f, (refH - 636f) * 0.5f, 980f, 636f);
+            GUI.DrawTexture(win, _texParchmentBg);
+            DrawRectOutline(win, new Color(0.46f, 0.38f, 0.26f, 0.95f), 2f);
 
-            float tabY = win.y + 48f;
-            if (GUI.Button(new Rect(win.x + 20, tabY, 220, 32), "1. Біометрика і Бойовий облік", _buttonStyle)) _journalSubTab = 0;
-            if (GUI.Button(new Rect(win.x + 248, tabY, 220, 32), "2. Медичний лист травм", _buttonStyle)) _journalSubTab = 1;
-            if (GUI.Button(new Rect(win.x + 476, tabY, 220, 32), "3. Записки мешканців", _buttonStyle)) _journalSubTab = 2;
-            if (GUI.Button(new Rect(win.x + 704, tabY, 236, 32), "4. Меморіал (Рекорди)", _buttonStyle)) _journalSubTab = 3;
+            // Leather field-notebook spine along left edge with metal binder rings
+            GUI.DrawTexture(new Rect(win.x, win.y, 20f, win.height), _texLeatherStrap);
+            for (int r = 0; r < 6; r++)
+            {
+                float ry = win.y + 72f + r * 96f;
+                DrawSolidRect(new Rect(win.x + 5f, ry, 18f, 7f), new Color(0.68f, 0.66f, 0.58f, 0.9f));
+                DrawRectOutline(new Rect(win.x + 5f, ry, 18f, 7f), new Color(0.22f, 0.20f, 0.16f, 1f), 1f);
+            }
 
-            Rect body = new Rect(win.x + 20, win.y + 90f, 920f, 510f);
-            GUI.Box(body, GUIContent.none, _panelStyle);
+            DrawHeaderBar(new Rect(win.x + 20f, win.y + 2f, win.width - 22f, 40f),
+                "ПОЛЬОВИЙ БЛОКНОТ ВЦІЛІЛОГО, МЕДИЧНИЙ ЛИСТ ТА АРХІВ СЕКТОРА", () => CurrentModal = ActiveModalWindow.None);
+
+            float tabY = win.y + 50f;
+            if (GUI.Button(new Rect(win.x + 32, tabY, 222, 32), "1. Біометрика і Бойовий облік", _buttonStyle)) _journalSubTab = 0;
+            if (GUI.Button(new Rect(win.x + 262, tabY, 222, 32), "2. Медичний лист травм", _buttonStyle)) _journalSubTab = 1;
+            if (GUI.Button(new Rect(win.x + 492, tabY, 222, 32), "3. Записки мешканців", _buttonStyle)) _journalSubTab = 2;
+            if (GUI.Button(new Rect(win.x + 722, tabY, 236, 32), "4. Меморіал (Рекорди)", _buttonStyle)) _journalSubTab = 3;
+
+            Rect body = new Rect(win.x + 32, win.y + 92f, 926f, 524f);
+            GUI.DrawTexture(body, _texPocketRecess);
+            DrawRectOutline(body, new Color(0.42f, 0.36f, 0.26f, 0.85f), 1f);
 
             var t = player.Telemetry;
             if (_journalSubTab == 0)
@@ -1466,7 +1894,7 @@ namespace LastBlock.UI
                 var r = mem.Runs[i];
                 GUI.Label(new Rect(body.x + 18, body.y + 50 + i * 42f, 880, 40),
                     $"{i + 1}. {r.SurvivorName} ({r.DateRecordedIso}) — Прожито: {r.DaysSurvived} дн. ({r.DistanceKm:F2} км), Знищено: {r.ZombiesNeutralized}, Травм: {r.TotalInjuriesSustained}\n   Причина смерті: {r.CauseOfDeathUk}",
-                    _smallLabelStyle);
+                    _smallWrapStyle);
             }
         }
 
@@ -1476,67 +1904,72 @@ namespace LastBlock.UI
 
         private void DrawSettingsAndKeybindsModal(float refW, float refH, GameManager gm, PlayerController player)
         {
-            float winH = _showLabDemoTools ? 770f : 660f;
-            Rect win = new Rect((refW - 860f) * 0.5f, Mathf.Max(10f, (refH - winH) * 0.5f), 860f, winH);
-            GUI.Box(win, GUIContent.none, _panelStyle);
-            DrawHeaderBar(new Rect(win.x, win.y, win.width, 38f), "ПАУЗА // НАЛАШТУВАННЯ МОДУЛЬНОГО UI ТА КЕРУВАННЯ", () =>
+            DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.02f, 0.025f, 0.02f, 0.56f));
+            float winH = _showLabDemoTools ? 820f : 716f;
+            Rect win = new Rect((refW - 880f) * 0.5f, Mathf.Max(10f, (refH - winH) * 0.5f), 880f, winH);
+            GUI.DrawTexture(win, _texCanvasBg);
+            DrawRectOutline(win, new Color(0.42f, 0.46f, 0.34f, 0.96f), 2f);
+            DrawStitchedBorder(new Rect(win.x + 6f, win.y + 6f, win.width - 12f, win.height - 12f), new Color(0.68f, 0.62f, 0.42f, 0.35f));
+
+            DrawHeaderBar(new Rect(win.x + 2f, win.y + 2f, win.width - 4f, 40f), "ПАУЗА // ЗВУК, РЮКЗАК-UI ТА КЕРУВАННЯ", () =>
             {
                 CurrentModal = ActiveModalWindow.None;
                 gm.SetPaused(false);
             });
 
             float x = win.x + 24f;
-            float y = win.y + 52f;
+            float y = win.y + 54f;
 
-            // Handedness toggle (GDD Lab 2 & Lab 3: Кастомізація під лівшу!)
+            // Handedness & Acoustic toggles
             string handText = GameInput.Handedness == HudHandedness.LeftHanded
-                ? "Режим компонування UI: ДЛЯ ЛІВШІ (Дзеркальний HUD)"
-                : "Режим компонування UI: СТАНДАРТНИЙ (Правша)";
-            if (GUI.Button(new Rect(x, y, 480, 34), handText, _buttonStyle))
+                ? "Компонування HUD: ДЛЯ ЛІВШІ (Дзеркальний)"
+                : "Компонування HUD: СТАНДАРТНИЙ (Правша)";
+            if (GUI.Button(new Rect(x, y, 420, 32), handText, _buttonStyle))
             {
                 GameInput.SetHandedness(GameInput.Handedness == HudHandedness.RightHanded
                     ? HudHandedness.LeftHanded : HudHandedness.RightHanded);
+                AudioManager.Instance?.PlayUi();
             }
 
-            if (GUI.Button(new Rect(x + 496, y, 316, 34),
-                $"Акустичні хвилі: {(GameInput.ShowAcousticRings ? "УВІМКНЕНО" : "ВИМКНЕНО")}", _buttonStyle))
+            if (GUI.Button(new Rect(x + 432, y, 224, 32),
+                $"Хвилі звуку: {(GameInput.ShowAcousticRings ? "УВІМК." : "ВИМК.")}", _buttonStyle))
             {
                 GameInput.SetShowAcousticRings(!GameInput.ShowAcousticRings);
+                AudioManager.Instance?.PlayUi();
             }
 
-            y += 46f;
-            GUI.Label(new Rect(x, y, 220, 24), $"Гучність звуку: {(GameInput.MasterVolume * 100f):F0}%", _bodyLabelStyle);
-            float newVol = GUI.HorizontalSlider(new Rect(x + 220, y + 6, 320, 20), GameInput.MasterVolume, 0f, 1f);
-            if (Mathf.Abs(newVol - GameInput.MasterVolume) > 0.01f)
-                GameInput.SetMasterVolume(newVol);
-
-            if (GUI.Button(new Rect(x + 560, y - 4, 252, 30), "Скинути клавіші за замовч.", _buttonStyle))
+            if (GUI.Button(new Rect(x + 666, y, 166, 32), "Скинути клавіші", _buttonStyle))
             {
                 GameInput.SetDefaults();
                 GameInput.SaveSettings();
+                AudioManager.Instance?.PlayUi();
             }
 
-            // Custom Keybind List
-            y += 38f;
-            GUI.Label(new Rect(x, y, 600, 22), "ІНДИВІДУАЛЬНІ ГАРЯЧІ КЛАВІШІ (Натисніть кнопку, щоб перепризначити):", _headerLabelStyle);
-            y += 28f;
+            // 3-Channel Volume Mixer (Master / SFX / Ambient)
+            y += 42f;
+            DrawVolumeMixerBlock(new Rect(x, y, 832f, 106f));
+            y += 116f;
 
-            float scrollH = _showLabDemoTools ? 190f : 280f;
-            Rect keyScrollRect = new Rect(x, y, 812f, scrollH);
+            // Custom Keybind List
+            GUI.Label(new Rect(x, y, 600, 22), "ІНДИВІДУАЛЬНІ ГАРЯЧІ КЛАВІШІ (Натисніть кнопку, щоб перепризначити):", _headerLabelStyle);
+            y += 26f;
+
+            float scrollH = _showLabDemoTools ? 176f : 264f;
+            Rect keyScrollRect = new Rect(x, y, 832f, scrollH);
             var actions = (GameActionKey[])Enum.GetValues(typeof(GameActionKey));
-            Rect keyContent = new Rect(0, 0, 788f, actions.Length * 36f);
+            Rect keyContent = new Rect(0, 0, 808f, actions.Length * 36f);
             _settingsScroll = GUI.BeginScrollView(keyScrollRect, _settingsScroll, keyContent);
 
             for (int i = 0; i < actions.Length; i++)
             {
                 var act = actions[i];
-                Rect row = new Rect(4, i * 35f, 780f, 31f);
-                GUI.DrawTexture(row, _texSlotBg);
-                GUI.Label(new Rect(row.x + 12, row.y + 6, 460, 20), GameInput.GetActionLabelUkrainian(act), _bodyLabelStyle);
+                Rect row = new Rect(4, i * 35f, 800f, 31f);
+                GUI.DrawTexture(row, _texPocketRecess);
+                GUI.Label(new Rect(row.x + 12, row.y + 6, 470, 20), GameInput.GetActionLabelUkrainian(act), _bodyLabelStyle);
 
                 bool waiting = _awaitingRebindAction.HasValue && _awaitingRebindAction.Value == act;
                 string btnTxt = waiting ? "[Натисніть клавішу...]" : GameInput.GetBoundKey(act).ToString();
-                if (GUI.Button(new Rect(row.x + 520, row.y + 3, 248, 25), btnTxt, _buttonStyle))
+                if (GUI.Button(new Rect(row.x + 536, row.y + 3, 252, 25), btnTxt, _buttonStyle))
                 {
                     _awaitingRebindAction = act;
                 }
@@ -1544,8 +1977,8 @@ namespace LastBlock.UI
             GUI.EndScrollView();
 
             // Prototype Verification / Lab 4 Defense Demonstration Controls
-            float demoY = y + scrollH + 12f;
-            if (GUI.Button(new Rect(x, demoY, 812, 28),
+            float demoY = y + scrollH + 10f;
+            if (GUI.Button(new Rect(x, demoY, 832, 28),
                 _showLabDemoTools ? "▼ Сховати панель тестування систем (Демонстрація механік ГДД)" : "▶ Панель тестування систем (Швидка демонстрація механік ГДД)", _buttonStyle))
             {
                 _showLabDemoTools = !_showLabDemoTools;
@@ -1555,16 +1988,16 @@ namespace LastBlock.UI
             {
                 demoY += 32f;
                 // Row 1: Time, Trauma, AI Horde
-                if (GUI.Button(new Rect(x, demoY, 264, 30), "+24 год (Колапс Води/Світла)", _buttonStyle))
+                if (GUI.Button(new Rect(x, demoY, 270, 30), "+24 год (Колапс Води/Світла)", _buttonStyle))
                     gm.AdvanceClockByHours(24f);
-                if (GUI.Button(new Rect(x + 274, demoY, 264, 30), "Тест: Рана + Перелом", _buttonStyle))
+                if (GUI.Button(new Rect(x + 281, demoY, 270, 30), "Тест: Рана + Перелом", _buttonStyle))
                     player.Health.ApplyAnatomicalDamage(BodyZone.LeftLeg, 24f, WoundType.DeepWound, true);
-                if (GUI.Button(new Rect(x + 548, demoY, 264, 30), "Тест: Мігруюча орда ШІ", _buttonStyle))
+                if (GUI.Button(new Rect(x + 562, demoY, 270, 30), "Тест: Мігруюча орда ШІ", _buttonStyle))
                     gm.Director?.TriggerMigratingHorde(gm.CurrentDay);
 
                 demoY += 34f;
                 // Row 2: Medkit, Arsenal, Full Healing
-                if (GUI.Button(new Rect(x, demoY, 264, 30), "Видати медпакет (Шов, Шина, Спирт)", _buttonStyle))
+                if (GUI.Button(new Rect(x, demoY, 270, 30), "Видати медпакет (Шов, Шина, Спирт)", _buttonStyle))
                 {
                     player.Inventory.TryAddItem(ItemInstance.Create("suture_kit", 2));
                     player.Inventory.TryAddItem(ItemInstance.Create("splint", 2));
@@ -1574,15 +2007,14 @@ namespace LastBlock.UI
                     player.Inventory.TryAddItem(ItemInstance.Create("antibiotics", 2));
                     GameEvents.RaiseToast("Медичний набір додано в інвентар", MoodleSeverity.Green);
                 }
-                if (GUI.Button(new Rect(x + 274, demoY, 264, 30), "Видати арсенал (Рушниця, Лом)", _buttonStyle))
+                if (GUI.Button(new Rect(x + 281, demoY, 270, 30), "Видати арсенал (Рушниця, Лом)", _buttonStyle))
                 {
                     player.Inventory.TryAddItem(ItemInstance.Create("shotgun", 1));
                     player.Inventory.TryAddItem(ItemInstance.Create("ammo_shells", 18));
                     player.Inventory.TryAddItem(ItemInstance.Create("crowbar", 1));
-                    player.Inventory.TryAddItem(ItemInstance.Create("acoustic_decoy", 4));
                     GameEvents.RaiseToast("Арсенал додано в інвентар", MoodleSeverity.Green);
                 }
-                if (GUI.Button(new Rect(x + 548, demoY, 264, 30), "Повне одужання (Очистити травми)", _buttonStyle))
+                if (GUI.Button(new Rect(x + 562, demoY, 270, 30), "Повне одужання (Очистити травми)", _buttonStyle))
                 {
                     player.Health.ResetFullHealth();
                     GameEvents.RaiseToast("Усі рани, переломи та сепсис усунуто", MoodleSeverity.Green);
@@ -1590,33 +2022,38 @@ namespace LastBlock.UI
 
                 demoY += 34f;
                 // Row 3: Weather & Survival gear
-                if (GUI.Button(new Rect(x, demoY, 264, 30), "Погода: Холодна злива", _buttonStyle))
+                if (GUI.Button(new Rect(x, demoY, 270, 30), "Погода: Холодна злива", _buttonStyle))
                     gm.SetWeatherDebug(WeatherType.ColdStorm);
-                if (GUI.Button(new Rect(x + 274, demoY, 264, 30), "Погода: Густий туман", _buttonStyle))
+                if (GUI.Button(new Rect(x + 281, demoY, 270, 30), "Погода: Густий туман", _buttonStyle))
                     gm.SetWeatherDebug(WeatherType.DenseFog);
-                if (GUI.Button(new Rect(x + 548, demoY, 264, 30), "Матеріали, Пальне & Рюкзак", _buttonStyle))
+                if (GUI.Button(new Rect(x + 562, demoY, 270, 30), "Матеріали, Пальне & Рюкзак", _buttonStyle))
                 {
                     player.Inventory.TryAddItem(ItemInstance.Create("wood_plank", 10));
                     player.Inventory.TryAddItem(ItemInstance.Create("nails", 20));
-                    player.Inventory.TryAddItem(ItemInstance.Create("gasoline_can", 2));
+                    player.Inventory.TryAddItem(ItemInstance.Create("fuel_can", 2));
                     player.Inventory.EquipBackpack();
                     GameEvents.RaiseToast("Будматеріали та рюкзак споряджено", MoodleSeverity.Green);
                 }
             }
 
-            // Bottom Pause Actions
-            float botY = win.y + win.height - 52f;
-            if (GUI.Button(new Rect(x, botY, 250, 36), "Продовжити виживання", _buttonStyle))
+            // Bottom Pause Actions (with Save & Return to Main Menu!)
+            float botY = win.y + win.height - 54f;
+            if (GUI.Button(new Rect(x, botY, 240, 38), "Продовжити виживання", _buttonStyle))
             {
                 CurrentModal = ActiveModalWindow.None;
                 gm.SetPaused(false);
+                AudioManager.Instance?.PlayUi();
             }
-            if (GUI.Button(new Rect(x + 280, botY, 250, 36), "Головне меню", _buttonStyle))
+            if (GUI.Button(new Rect(x + 256, botY, 332, 38), "Зберегти і вийти в меню", _buttonStyle))
             {
+                gm.SaveAndReturnToMenu();
+                RefreshSaveSummaryCache();
                 CurrentModal = ActiveModalWindow.MainMenu;
+                AudioManager.Instance?.PlayUi();
             }
-            if (GUI.Button(new Rect(x + 560, botY, 252, 36), "Вийти з гри", _buttonStyle))
+            if (GUI.Button(new Rect(x + 604, botY, 228, 38), "Зберегти і вийти з гри", _buttonStyle))
             {
+                gm.SaveAndReturnToMenu();
                 Application.Quit();
             }
         }
@@ -1627,74 +2064,243 @@ namespace LastBlock.UI
 
         private void DrawMainMenuModal(float refW, float refH)
         {
-            // Translucent dark tint so the live Sector-7D rainy drone flyover shines right behind the menu!
-            DrawSolidRect(new Rect(0, 0, refW, refH), new Color(0.025f, 0.032f, 0.040f, 0.52f));
+            if (!_hasCachedSaveSummary)
+                RefreshSaveSummaryCache();
 
-            Rect card = new Rect((refW - 680f) * 0.5f, (refH - 504f) * 0.5f, 680f, 504f);
-            GUI.Box(card, GUIContent.none, _panelStyle);
-            DrawSolidRect(new Rect(card.x, card.y, card.width, 6f), GameConstants.ColorRust);
+            // 1. Realistic twilight pine forest with campfire & lone survivor + subtle live firelight, embers & mist
+            DrawMainMenuCampfireBackdrop(refW, refH);
 
-            GUI.Label(new Rect(card.x + 20, card.y + 28, card.width - 40, 40),
-                "LAST BLOCK // ОСТАННІЙ КВАРТАЛ", _titleBannerStyle);
-            GUI.Label(new Rect(card.x + 40, card.y + 74, card.width - 80, 48),
-                "2D Top-Down Hardcore Survival Sandbox  •  Сектор-7Д\nОгляд Raycast 90° • Анатомічна медицина (6 зон) • Акустика • Пермасмерть",
-                _bodyLabelStyle);
+            // 2. Smooth smoky dark gradient on the left half so menu typography reads cleanly without hiding the campfire
+            if (_texMenuScrim != null)
+                GUI.DrawTexture(new Rect(0f, 0f, refW * 0.52f, refH), _texMenuScrim, ScaleMode.StretchToFill);
 
-            float cx = card.x + 110f;
-            float y = card.y + 130f;
+            float leftX = 76f;
+            float menuW = 396f;
+            float topY = Mathf.Clamp(refH * 0.12f, 52f, 148f);
 
-            GUI.Label(new Rect(cx, y, 460f, 22f), "Рівень складності виживання:", _smallLabelStyle);
-            y += 24f;
-            string[] diffLabels = { "Дослідник", "Хардкор (ГДД)", "Реалізм" };
-            for (int d = 0; d < 3; d++)
+            // 3. Clean Atmospheric Title Block (no backpack / no heavy card frame)
+            GUI.Label(new Rect(leftX, topY, 520f, 52f), "LAST BLOCK", _menuTitleStyle);
+            // Warm ember-orange accent rule underneath title
+            DrawSolidRect(new Rect(leftX, topY + 56f, 224f, 3f), new Color(0.92f, 0.48f, 0.18f, 0.95f));
+            DrawSolidRect(new Rect(leftX + 224f, topY + 57f, 172f, 1f), new Color(0.70f, 0.74f, 0.78f, 0.35f));
+            GUI.Label(new Rect(leftX, topY + 66f, 440f, 40f),
+                "ОСТАННІЙ КВАРТАЛ  •  СЕКТОР-7Д\n2D Survival Sandbox",
+                _menuSubtitleStyle);
+
+            float y = topY + 132f;
+            var gm = GameManager.Instance;
+            bool hasLiveSession = gm != null && gm.Player != null && gm.Player.Health != null && !gm.Player.Health.IsDead && gm.TotalElapsedGameHours > 0.005f;
+            bool canContinue = _cachedHasSave || hasLiveSession;
+
+            // Primary Continue button if a saved run or active session exists
+            if (_cachedHasSave)
             {
-                string prefix = _selectedBalanceIndex == d ? "■ " : "  ";
-                if (GUI.Button(new Rect(cx + d * 156f, y, 148f, 28f), prefix + diffLabels[d], _buttonStyle))
+                int shh = Mathf.FloorToInt(_cachedSaveHour) % 24;
+                int smm = Mathf.FloorToInt((_cachedSaveHour - Mathf.Floor(_cachedSaveHour)) * 60f);
+                Rect contRect = new Rect(leftX, y, menuW, 56f);
+                if (GUI.Button(contRect, GUIContent.none, _menuPrimaryButtonStyle))
                 {
-                    _selectedBalanceIndex = d;
-                    if (GameManager.Instance != null)
-                        GameManager.Instance.ActiveBalanceProfile = SurvivalBalanceProfileSO.CreateRuntimePreset(d);
+                    if (gm != null && gm.LoadSavedSurvivalRun())
+                        CurrentModal = ActiveModalWindow.None;
+                    AudioManager.Instance?.PlayUi();
                 }
+                GUI.Label(new Rect(leftX + 18f, y + 8f, menuW - 28f, 22f), "ПРОДОВЖИТИ ВИЖИВАННЯ", _headerLabelStyle);
+                GUI.Label(new Rect(leftX + 18f, y + 31f, menuW - 28f, 18f),
+                    $"Збереження: День {_cachedSaveDay}, {shh:D2}:{smm:D2}  •  {_cachedSaveSurvivor}", _smallLabelStyle);
+                y += 66f;
+            }
+            else if (hasLiveSession)
+            {
+                if (GUI.Button(new Rect(leftX, y, menuW, 46f), "ПРОДОВЖИТИ ПОТОЧНУ СЕСІЮ", _menuPrimaryButtonStyle))
+                {
+                    gm.ResumeGameplay();
+                    CurrentModal = ActiveModalWindow.None;
+                    AudioManager.Instance?.PlayUi();
+                }
+                y += 58f;
             }
 
-            y += 40f;
-            if (GUI.Button(new Rect(cx, y, 460, 44), "ПОЧАТИ НОВЕ ВИЖИВАННЯ", _buttonStyle))
+            // Start New Run button
+            if (GUI.Button(new Rect(leftX, y, menuW, 46f), "ПОЧАТИ НОВЕ ВИЖИВАННЯ", canContinue ? _menuButtonStyle : _menuPrimaryButtonStyle))
             {
-                if (GameManager.Instance != null)
+                if (gm != null)
                 {
-                    GameManager.Instance.ActiveBalanceProfile = SurvivalBalanceProfileSO.CreateRuntimePreset(_selectedBalanceIndex);
-                    GameManager.Instance.StartNewSurvivalRun(startPausedOnMenu: false);
+                    gm.ActiveBalanceIndex = _selectedBalanceIndex;
+                    gm.ActiveBalanceProfile = SurvivalBalanceProfileSO.CreateRuntimePreset(_selectedBalanceIndex);
+                    gm.StartNewSurvivalRun(startPausedOnMenu: false);
                 }
                 CurrentModal = ActiveModalWindow.None;
                 AudioManager.Instance?.PlayUi();
             }
+            y += 56f;
 
-            y += 52f;
-            if (GameManager.Instance != null && GameManager.Instance.Player != null && !GameManager.Instance.Player.Health.IsDead)
+            // Clean 3-option difficulty selector
+            GUI.Label(new Rect(leftX, y, menuW, 18f), "СКЛАДНІСТЬ НОВОЇ ГРИ", _smallLabelStyle);
+            y += 22f;
+            string[] diffLabels = { "Дослідник", "Хардкор", "Реалізм" };
+            float pillW = (menuW - 12f) / 3f;
+            for (int d = 0; d < 3; d++)
             {
-                if (GUI.Button(new Rect(cx, y, 460, 38), "ПРОДОВЖИТИ ПОТОЧНУ СЕСІЮ", _buttonStyle))
+                bool active = _selectedBalanceIndex == d;
+                Rect pr = new Rect(leftX + d * (pillW + 6f), y, pillW, 30f);
+                GUI.DrawTexture(pr, active ? _texMenuBtnPrimary : _texMenuBtnNormal);
+                if (active)
+                    DrawRectOutline(pr, new Color(0.95f, 0.62f, 0.28f, 1f), 1.5f);
+                GUI.Label(pr, diffLabels[d], active ? _headerCenteredStyle : _smallCenteredStyle);
+                if (GUI.Button(pr, GUIContent.none, GUIStyle.none))
                 {
-                    GameManager.Instance.ResumeGameplay();
-                    CurrentModal = ActiveModalWindow.None;
+                    _selectedBalanceIndex = d;
+                    if (gm != null)
+                    {
+                        gm.ActiveBalanceIndex = d;
+                        gm.ActiveBalanceProfile = SurvivalBalanceProfileSO.CreateRuntimePreset(d);
+                    }
                     AudioManager.Instance?.PlayUi();
                 }
-                y += 46f;
+            }
+            y += 46f;
+
+            // Audio Settings Drawer toggle
+            if (GUI.Button(new Rect(leftX, y, menuW, 40f),
+                _showMainMenuAudio ? "НАЛАШТУВАННЯ ЗВУКУ   [−]" : "НАЛАШТУВАННЯ ЗВУКУ   [+]", _menuButtonStyle))
+            {
+                _showMainMenuAudio = !_showMainMenuAudio;
+                if (_showMainMenuAudio) _showMainMenuControls = false;
+                AudioManager.Instance?.PlayUi();
+            }
+            y += 48f;
+
+            // Controls Reference Drawer toggle
+            if (GUI.Button(new Rect(leftX, y, menuW, 40f),
+                _showMainMenuControls ? "КЕРУВАННЯ ТА КЛАВІШІ   [−]" : "КЕРУВАННЯ ТА КЛАВІШІ   [+]", _menuButtonStyle))
+            {
+                _showMainMenuControls = !_showMainMenuControls;
+                if (_showMainMenuControls) _showMainMenuAudio = false;
+                AudioManager.Instance?.PlayUi();
+            }
+            y += 48f;
+
+            // Quit Game button
+            if (GUI.Button(new Rect(leftX, y, menuW, 40f), "ВИЙТИ З ГРИ", _menuButtonStyle))
+            {
+                AudioManager.Instance?.PlayUi();
+                Application.Quit();
             }
 
-            // Brief Controls Legend
-            Rect helpBox = new Rect(card.x + 36, y, card.width - 72, 148f);
-            GUI.DrawTexture(helpBox, _texSlotBg);
-            GUI.Label(new Rect(helpBox.x + 14, helpBox.y + 10, helpBox.width - 28, 128),
-                "КЕРУВАННЯ ВИЖИВАННЯМ:\n" +
-                "• [WASD] Рух  |  [Shift] Біг  |  [C / Ctrl] Стелс-присід  |  [Миша] Огляд 90° та Приціл\n" +
-                "• [ЛКМ] Атака / Постріл  |  [R] Перезарядка  |  [V] Поштовх  |  [G] Шумова приманка  |  [F] Ліхтар\n" +
-                "• [E] Взаємодія / Обшук / Двері / Ліжко  |  [B] Барикадувати вікно або двері дошками\n" +
-                "• [Tab / I] Інвентар і Крафт  |  [H] Анатомічна медицина (6 зон)  |  [Q] Швидкий бинт  |  [J] Журнал",
-                _smallLabelStyle);
+            // Sleek dark-glass side drawer beside menu buttons (never covers the campfire or survivor!)
+            float drawerX = leftX + menuW + 24f;
+            float drawerY = topY + 132f;
+            if (_showMainMenuAudio)
+            {
+                Rect audioCard = new Rect(drawerX, drawerY, 476f, 152f);
+                DrawSolidRect(audioCard, new Color(0.045f, 0.055f, 0.068f, 0.88f));
+                DrawRectOutline(audioCard, new Color(0.85f, 0.50f, 0.22f, 0.72f), 1f);
+                GUI.Label(new Rect(audioCard.x + 16f, audioCard.y + 10f, audioCard.width - 32f, 22f), "МІКШЕР ГУЧНОСТІ", _headerLabelStyle);
+                DrawVolumeMixerBlock(new Rect(audioCard.x + 12f, audioCard.y + 38f, audioCard.width - 24f, 102f));
+            }
+            else if (_showMainMenuControls)
+            {
+                Rect helpBox = new Rect(drawerX, drawerY, 484f, 212f);
+                DrawSolidRect(helpBox, new Color(0.045f, 0.055f, 0.068f, 0.88f));
+                DrawRectOutline(helpBox, new Color(0.45f, 0.52f, 0.58f, 0.65f), 1f);
+                GUI.Label(new Rect(helpBox.x + 16f, helpBox.y + 12f, helpBox.width - 32f, 22f), "ОСНОВНЕ КЕРУВАННЯ", _headerLabelStyle);
+                GUI.Label(new Rect(helpBox.x + 16f, helpBox.y + 42f, helpBox.width - 32f, 158f),
+                    "[WASD] — Рух   |   [Shift] — Біг   |   [C / Ctrl] — Стелс-присід\n" +
+                    "[Миша] — Огляд 90° і приціл   |   [ЛКМ] — Удар / постріл\n" +
+                    "[R] — Перезарядка   |   [V] — Поштовх   |   [G] — Приманка\n" +
+                    "[F] — Ліхтар   |   [E] — Взаємодія, двері, вимикачі світла, лут\n" +
+                    "[B] — Барикадувати вікно / двері дошками\n" +
+                    "[Tab / I] — Рюкзак і Крафт   |   [H] — Аптечка   |   [Q] — Швидкий бинт\n" +
+                    "[J] — Польовий блокнот   |   [Esc] — Пауза і збереження",
+                    _smallWrapStyle);
+            }
 
-            GUI.Label(new Rect(card.x + 36, card.y + card.height - 32, card.width - 72, 22),
-                "КН-24-3 • Ткачук Олексій, Тончук Артемій, Білоіваненко Костянтин • Unity 2D Prototype",
+            // Bottom-left clean footer credit
+            GUI.Label(new Rect(leftX, refH - 36f, 640f, 22f),
+                "КН-24-3  •  Ткачук Олексій, Тончук Артемій, Білоіваненко Костянтин  •  LAST BLOCK",
                 _smallLabelStyle);
+        }
+
+        private void DrawMainMenuCampfireBackdrop(float refW, float refH)
+        {
+            DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.020f, 0.028f, 0.036f, 1f));
+
+            // Aspect-preserving cover rect so the 16:9 key art fills any screen ratio cleanly without distortion
+            Rect imgRect = new Rect(0f, 0f, refW, refH);
+            if (_texMenuCampfireBg != null)
+            {
+                float imgAspect = (float)_texMenuCampfireBg.width / Mathf.Max(1, _texMenuCampfireBg.height);
+                float scrAspect = refW / Mathf.Max(1f, refH);
+                if (scrAspect > imgAspect)
+                {
+                    float drawH = refW / imgAspect;
+                    imgRect = new Rect(0f, (refH - drawH) * 0.5f, refW, drawH);
+                }
+                else
+                {
+                    float drawW = refH * imgAspect;
+                    imgRect = new Rect((refW - drawW) * 0.5f, 0f, drawW, refH);
+                }
+                GUI.DrawTexture(imgRect, _texMenuCampfireBg, ScaleMode.StretchToFill);
+            }
+
+            float t = Time.unscaledTime;
+
+            // Aligned directly with the realistic campfire flames in survival_title_key_art (57.0%, 75.5%)
+            float fireX = imgRect.x + imgRect.width * 0.570f;
+            float fireY = imgRect.y + imgRect.height * 0.755f;
+
+            // 1. Subtle realistic firelight breathing over flames & surrounding clearing
+            if (_texMenuFireGlow != null)
+            {
+                float flicker = 0.86f + 0.09f * Mathf.Sin(t * 6.8f) + 0.05f * Mathf.Sin(t * 14.3f + 0.9f);
+                float wideR = imgRect.width * 0.22f * (0.97f + 0.04f * Mathf.Sin(t * 4.7f));
+                Color prev = GUI.color;
+                GUI.color = new Color(1.0f, 0.50f, 0.14f, 0.15f * flicker);
+                GUI.DrawTexture(new Rect(fireX - wideR, fireY - wideR * 0.85f, wideR * 2f, wideR * 1.7f), _texMenuFireGlow);
+
+                float coreR = imgRect.width * 0.075f * flicker;
+                GUI.color = new Color(1.0f, 0.76f, 0.30f, 0.18f * flicker);
+                GUI.DrawTexture(new Rect(fireX - coreR, fireY - coreR, coreR * 2f, coreR * 2f), _texMenuFireGlow);
+                GUI.color = prev;
+            }
+
+            // 2. Subtle cool forest mist drifting slowly across the misty pines
+            if (_texMenuMist != null)
+            {
+                Color prev = GUI.color;
+                for (int m = 0; m < 2; m++)
+                {
+                    float phase = Mathf.Repeat(t * (0.014f + m * 0.006f) + m * 0.45f, 1f);
+                    float mx = Mathf.Lerp(-refW * 0.20f, refW * 0.95f, phase);
+                    float my = imgRect.y + imgRect.height * (0.50f + m * 0.14f);
+                    float mw = refW * 0.46f;
+                    float mh = refH * 0.22f;
+                    float fade = Mathf.Sin(phase * Mathf.PI);
+                    GUI.color = new Color(0.56f, 0.66f, 0.76f, 0.06f * fade);
+                    GUI.DrawTexture(new Rect(mx - mw * 0.5f, my - mh * 0.5f, mw, mh), _texMenuMist);
+                }
+                GUI.color = prev;
+            }
+
+            // 3. Delicate fine rising sparks/embers drifting gently into the night smoke
+            for (int i = 0; i < 20; i++)
+            {
+                float seed = i * 1.61803f;
+                float speed = 0.13f + (i % 5) * 0.028f;
+                float life = Mathf.Repeat(t * speed + seed * 0.41f, 1f);
+                float sway = Mathf.Sin(t * (1.6f + (i % 3) * 0.45f) + seed * 2.9f) * (10f + life * 28f);
+                float startJitterX = Mathf.Sin(seed * 11.3f) * 20f;
+                float ex = fireX + startJitterX + sway + life * 12f;
+                float ey = fireY - 14f - life * (imgRect.height * (0.32f + (i % 4) * 0.05f));
+                float alpha = Mathf.Sin(life * Mathf.PI) * (0.50f + 0.45f * Mathf.Sin(t * 10f + seed));
+                float sz = Mathf.Lerp(3.2f, 1.4f, life);
+                Color emberCol = Color.Lerp(
+                    new Color(1.0f, 0.85f, 0.40f, alpha),
+                    new Color(0.95f, 0.36f, 0.12f, alpha * 0.80f),
+                    life);
+                DrawSolidRect(new Rect(ex, ey, sz, sz), emberCol);
+            }
         }
 
         private void DrawPermadeathMemorialModal(float refW, float refH, PlayerController player)
@@ -1731,8 +2337,114 @@ namespace LastBlock.UI
 
             if (GUI.Button(new Rect(card.x + 140, card.y + 456, 440, 38), "Повернутися до Головного меню", _buttonStyle))
             {
+                RefreshSaveSummaryCache();
                 CurrentModal = ActiveModalWindow.MainMenu;
             }
+        }
+
+        private void RefreshSaveSummaryCache()
+        {
+            _hasCachedSaveSummary = true;
+            _cachedHasSave = SaveGameManager.TryGetSaveSummary(out _cachedSaveDay, out _cachedSaveHour, out _cachedSaveSurvivor);
+        }
+
+        private void DrawVolumeMixerBlock(Rect area)
+        {
+            GUI.DrawTexture(area, _texPocketRecess);
+            DrawRectOutline(area, new Color(0.38f, 0.42f, 0.30f, 0.9f), 1f);
+
+            float lx = area.x + 14f;
+            float sx = area.x + 240f;
+            float sw = area.width - 364f;
+            float bx = sx + sw + 14f;
+
+            // Row 1: Master Volume
+            float r1 = area.y + 10f;
+            GUI.Label(new Rect(lx, r1, 220f, 22f), $"Загальна гучність: {(GameInput.MasterVolume * 100f):F0}%", _smallLabelStyle);
+            float newMaster = GUI.HorizontalSlider(new Rect(sx, r1 + 5f, sw, 18f), GameInput.MasterVolume, 0f, 1f);
+            if (Mathf.Abs(newMaster - GameInput.MasterVolume) > 0.005f)
+                GameInput.SetMasterVolume(newMaster);
+
+            // Row 2: SFX Volume
+            float r2 = area.y + 40f;
+            GUI.Label(new Rect(lx, r2, 220f, 22f), $"Звуки / Зомбі (SFX): {(GameInput.SfxVolume * 100f):F0}%", _smallLabelStyle);
+            float newSfx = GUI.HorizontalSlider(new Rect(sx, r2 + 5f, sw, 18f), GameInput.SfxVolume, 0f, 1f);
+            if (Mathf.Abs(newSfx - GameInput.SfxVolume) > 0.005f)
+                GameInput.SetSfxVolume(newSfx);
+
+            // Row 3: Ambient Volume
+            float r3 = area.y + 70f;
+            GUI.Label(new Rect(lx, r3, 220f, 22f), $"Атмосфера (вітер/дощ): {(GameInput.AmbientVolume * 100f):F0}%", _smallLabelStyle);
+            float newAmb = GUI.HorizontalSlider(new Rect(sx, r3 + 5f, sw, 18f), GameInput.AmbientVolume, 0f, 1f);
+            if (Mathf.Abs(newAmb - GameInput.AmbientVolume) > 0.005f)
+                GameInput.SetAmbientVolume(newAmb);
+
+            // Quick test sound button
+            if (GUI.Button(new Rect(bx, area.y + 34f, 96f, 36f), "Тест SFX", _buttonStyle))
+            {
+                AudioManager.Instance?.Play2D("light_switch", 0.75f, 1f);
+            }
+        }
+
+        private void DrawStitchedBorder(Rect r, Color stitchCol)
+        {
+            const float dash = 7f;
+            const float step = 12f;
+            for (float x = r.x; x < r.xMax - 4f; x += step)
+            {
+                float w = Mathf.Min(dash, r.xMax - x);
+                DrawSolidRect(new Rect(x, r.y, w, 1f), stitchCol);
+                DrawSolidRect(new Rect(x, r.yMax - 1f, w, 1f), stitchCol);
+            }
+            for (float y = r.y; y < r.yMax - 4f; y += step)
+            {
+                float h = Mathf.Min(dash, r.yMax - y);
+                DrawSolidRect(new Rect(r.x, y, 1f, h), stitchCol);
+                DrawSolidRect(new Rect(r.xMax - 1f, y, 1f, h), stitchCol);
+            }
+        }
+
+        private void DrawZipperStrip(Rect r)
+        {
+            DrawSolidRect(r, new Color(0.08f, 0.09f, 0.07f, 0.96f));
+            DrawSolidRect(new Rect(r.x, r.y + r.height * 0.5f - 1f, r.width, 2f), new Color(0.24f, 0.25f, 0.23f, 0.9f));
+            Color toothLight = new Color(0.64f, 0.65f, 0.60f, 0.9f);
+            Color toothDark = new Color(0.42f, 0.44f, 0.40f, 0.9f);
+            int idx = 0;
+            for (float x = r.x + 4f; x < r.xMax - 22f; x += 6f)
+            {
+                float ty = (idx++ % 2 == 0) ? r.y + 1f : r.y + r.height - 4f;
+                DrawSolidRect(new Rect(x, ty, 3f, 3f), (idx % 2 == 0) ? toothLight : toothDark);
+            }
+            // Brass zipper slider pull on right end
+            Rect pull = new Rect(r.xMax - 20f, r.y - 2f, 16f, r.height + 4f);
+            DrawSolidRect(pull, new Color(0.76f, 0.58f, 0.24f, 1f));
+            DrawRectOutline(pull, new Color(0.22f, 0.16f, 0.06f, 1f), 1f);
+            DrawSolidRect(new Rect(pull.x + 4f, pull.y + 4f, 8f, 4f), new Color(0.18f, 0.14f, 0.08f, 1f));
+        }
+
+        private void DrawBuckleStrap(Rect r)
+        {
+            // Leather/webbing strap
+            GUI.DrawTexture(r, _texLeatherStrap);
+            DrawRectOutline(r, new Color(0.10f, 0.07f, 0.04f, 0.95f), 1f);
+            // Brass buckle frame near lower half
+            float by = r.y + r.height * 0.55f;
+            float bh = Mathf.Min(16f, r.height * 0.34f);
+            Rect buckle = new Rect(r.x - 2f, by, r.width + 4f, bh);
+            DrawSolidRect(buckle, new Color(0.78f, 0.60f, 0.26f, 1f));
+            DrawSolidRect(new Rect(buckle.x + 3f, buckle.y + 3f, buckle.width - 6f, Mathf.Max(2f, buckle.height - 6f)), new Color(0.20f, 0.14f, 0.08f, 1f));
+            DrawSolidRect(new Rect(buckle.x + buckle.width * 0.5f - 1f, buckle.y + 2f, 2f, buckle.height - 4f), new Color(0.92f, 0.78f, 0.40f, 1f));
+        }
+
+        private void DrawRivets(Rect r, Color rivetCol)
+        {
+            const float pad = 5f;
+            const float sz = 4f;
+            DrawSolidRect(new Rect(r.x + pad, r.y + pad, sz, sz), rivetCol);
+            DrawSolidRect(new Rect(r.xMax - pad - sz, r.y + pad, sz, sz), rivetCol);
+            DrawSolidRect(new Rect(r.x + pad, r.yMax - pad - sz, sz, sz), rivetCol);
+            DrawSolidRect(new Rect(r.xMax - pad - sz, r.yMax - pad - sz, sz, sz), rivetCol);
         }
 
         // ====================================================================
@@ -1745,10 +2457,10 @@ namespace LastBlock.UI
             for (int i = 0; i < _toasts.Count; i++)
             {
                 var t = _toasts[i];
-                Rect r = new Rect(refW - 456f, y, 436f, 34f);
+                Rect r = new Rect(refW - 462f, y, 442f, 34f);
                 GUI.Box(r, GUIContent.none, _panelStyle);
                 DrawSolidRect(new Rect(r.x, r.y, 5f, r.height), GetSeverityColor(t.Severity));
-                GUI.Label(new Rect(r.x + 12, r.y + 7, 416, 22), t.Text, _smallLabelStyle);
+                GUI.Label(new Rect(r.x + 12, r.y, r.width - 18f, r.height), t.Text, _smallLabelStyle);
                 y -= 38f;
             }
         }
@@ -1773,7 +2485,7 @@ namespace LastBlock.UI
             var h = player.Health;
             var inv = player.Inventory;
             if (h != null && h.FindMostUrgentBleedingZone().HasValue)
-                return "⚠ ТЕРМІНОВО: Зупиніть кровотечу бинтом [Q] або у вікні Медицини [H]!";
+                return "[!] ТЕРМІНОВО: Зупиніть кровотечу бинтом [Q] або у вікні Аптечки [H]!";
 
             if (inv != null)
             {
@@ -1824,10 +2536,10 @@ namespace LastBlock.UI
             DrawSolidRect(new Rect(gx + half - 2f, gy + half - 7f, 2f, 7f), bracketCol);
 
             // Floating [E] badge above object
-            Rect badge = new Rect(gx - 15f, gy - half - 24f, 30f, 20f);
+            Rect badge = new Rect(gx - 16f, gy - half - 24f, 32f, 20f);
             DrawSolidRect(badge, new Color(0.08f, 0.09f, 0.10f, 0.92f));
             DrawRectOutline(badge, bracketCol, 1f);
-            GUI.Label(new Rect(badge.x + 5f, badge.y + 1f, 24f, 18f), "[E]", _headerLabelStyle);
+            GUI.Label(badge, "[E]", _headerCenteredStyle);
         }
 
         private void DrawTacticalReticle(PlayerController player)
@@ -1953,8 +2665,9 @@ namespace LastBlock.UI
         private void DrawHeaderBar(Rect r, string title, Action onClose)
         {
             GUI.DrawTexture(r, _texHeaderBg);
-            GUI.Label(new Rect(r.x + 14, r.y + 8, r.width - 100, 24), title, _headerLabelStyle);
-            if (GUI.Button(new Rect(r.x + r.width - 84, r.y + 5, 76, 28), "Закрити", _buttonStyle))
+            GUI.Label(new Rect(r.x + 14f, r.y, r.width - 104f, r.height), title, _headerLabelStyle);
+            float btnH = Mathf.Min(28f, r.height - 8f);
+            if (GUI.Button(new Rect(r.x + r.width - 84f, r.y + (r.height - btnH) * 0.5f, 76f, btnH), "Закрити", _buttonStyle))
             {
                 onClose?.Invoke();
                 AudioManager.Instance?.PlayUi();
@@ -1968,14 +2681,15 @@ namespace LastBlock.UI
             if (w > 0.5f)
                 DrawSolidRect(new Rect(r.x + 1f, r.y + 1f, w, r.height - 2f), fillCol);
             DrawRectOutline(r, new Color(0.32f, 0.35f, 0.36f, 0.9f), 1f);
-            GUI.Label(new Rect(r.x + 6f, r.y + 1f, r.width - 10f, r.height), label, _smallLabelStyle);
+            GUI.Label(new Rect(r.x + 7f, r.y, r.width - 12f, r.height), label, _barLabelStyle);
         }
 
         private void DrawStatusPill(Rect r, string text, Color indicatorCol)
         {
-            DrawSolidRect(r, new Color(0.12f, 0.13f, 0.14f, 0.95f));
+            DrawSolidRect(r, new Color(0.11f, 0.125f, 0.135f, 0.95f));
             DrawSolidRect(new Rect(r.x, r.y, 6f, r.height), indicatorCol);
-            GUI.Label(new Rect(r.x + 12f, r.y + 3f, r.width - 16f, r.height), text, _smallLabelStyle);
+            DrawRectOutline(r, new Color(0.28f, 0.31f, 0.32f, 0.75f), 1f);
+            GUI.Label(new Rect(r.x + 11f, r.y, r.width - 14f, r.height), text, _barLabelStyle);
         }
 
         private void DrawSolidRect(Rect r, Color col)
@@ -2032,6 +2746,108 @@ namespace LastBlock.UI
                 {
                     bool edge = x == 0 || y == 0 || x == w - 1 || y == h - 1;
                     cols[y * w + x] = edge ? border : fill;
+                }
+            }
+            t.SetPixels(cols);
+            t.Apply();
+            return t;
+        }
+
+        private static Texture2D MakeWeaveTex(int w, int h, Color baseCol, Color borderCol, float grain)
+        {
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            var cols = new Color[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    bool edge = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+                    if (edge)
+                    {
+                        cols[y * w + x] = borderCol;
+                        continue;
+                    }
+                    // Subtle military canvas twill crosshatch pattern
+                    float weave = (((x + y) & 3) == 0 ? grain : (((x - y) & 3) == 0 ? -grain * 0.7f : 0f));
+                    cols[y * w + x] = new Color(
+                        Mathf.Clamp01(baseCol.r + weave),
+                        Mathf.Clamp01(baseCol.g + weave),
+                        Mathf.Clamp01(baseCol.b + weave * 0.8f),
+                        baseCol.a);
+                }
+            }
+            t.SetPixels(cols);
+            t.Apply();
+            return t;
+        }
+
+        private static Texture2D MakeHorizontalGradientTex(int w, int h, Color leftCol, Color rightCol)
+        {
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var cols = new Color[w * h];
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)Mathf.Max(1, w - 1);
+                float smooth = u * u * (3f - 2f * u);
+                Color c = Color.Lerp(leftCol, rightCol, smooth);
+                for (int y = 0; y < h; y++)
+                    cols[y * w + x] = c;
+            }
+            t.SetPixels(cols);
+            t.Apply();
+            return t;
+        }
+
+        private static Texture2D MakeRadialGlowTex(int size, Color tint)
+        {
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var cols = new Color[size * size];
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(1f - r);
+                    a = a * a * (3f - 2f * a);
+                    cols[y * size + x] = new Color(tint.r, tint.g, tint.b, a);
+                }
+            }
+            t.SetPixels(cols);
+            t.Apply();
+            return t;
+        }
+
+        private static Texture2D MakePocketTex(int w, int h, Color fill, Color border)
+        {
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            var cols = new Color[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    bool edge = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+                    if (edge)
+                    {
+                        cols[y * w + x] = border;
+                        continue;
+                    }
+                    // Recessed top/left inner shadow for stitched fabric pocket depth
+                    bool innerShadow = y >= h - 3 || x <= 2;
+                    Color c = innerShadow
+                        ? new Color(fill.r * 0.72f, fill.g * 0.72f, fill.b * 0.72f, fill.a)
+                        : fill;
+                    cols[y * w + x] = c;
                 }
             }
             t.SetPixels(cols);

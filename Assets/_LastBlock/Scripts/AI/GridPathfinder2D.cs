@@ -111,10 +111,19 @@ namespace LastBlock.AI
                         // Zombies strongly prefer wooden bridges and dry ground, but can slowly wade after survivors
                         stepCost += cell.IsDeepWater ? 6.0f : 3.5f;
                     }
-                    if (cell.Portal != null && !cell.Portal.CanPlayerPassThrough)
+                    if (cell.Portal != null)
                     {
-                        // Zombies prefer open entrances, but will bash closed doors / barricades if needed!
-                        stepCost += 5.5f + cell.Portal.BarricadeTier * 9.0f;
+                        if (!cell.Portal.CanPlayerPassThrough)
+                        {
+                            // Zombies prefer open entrances; closed intact windows have higher detour cost than doors
+                            float baseClosedCost = cell.Portal.IsWindow ? 12.0f : 5.5f;
+                            stepCost += baseClosedCost + cell.Portal.BarricadeTier * 9.0f;
+                        }
+                        else if (cell.Portal.IsWindow)
+                        {
+                            // Clambering across an open/broken window sill is slow, so prefer nearby doorways
+                            stepCost += cell.Portal.IsGlassBroken ? 4.2f : 3.2f;
+                        }
                     }
 
                     float tentativeG = currentG + stepCost;

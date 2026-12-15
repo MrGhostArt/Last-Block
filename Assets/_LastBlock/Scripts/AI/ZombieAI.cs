@@ -48,6 +48,7 @@ namespace LastBlock.AI
         private Vector2 _lockedAttackDir = Vector2.right;
         private bool _attackConnected;
         private float _groanTimer;
+        private float _alertVocalCooldown;
         private float _footstepTimer;
         private float _closeWarningCooldown;
         private float _staggerTimer;
@@ -55,8 +56,12 @@ namespace LastBlock.AI
         private float _hpBarVisibleTimer;
         private float _stridePhase;
         private float _stateTimer;
+        private readonly Dictionary<Vector2Int, bool> _windowBreakIntent = new Dictionary<Vector2Int, bool>();
+        private readonly Dictionary<Vector2Int, float> _windowIgnoreUntil = new Dictionary<Vector2Int, float>();
+        private float _windowClimbSoundCooldown;
 
         public bool IsDead => CurrentState == ZombieState.Dead;
+        public bool IsClimbingWindow { get; private set; }
         public ZombieAttackPhase AttackPhase => _attackPhase;
         public ZombieAttackKind ActiveAttackKind => _activeAttackKind;
         public Vector2 LockedAttackDirection => _lockedAttackDir;
@@ -96,7 +101,7 @@ namespace LastBlock.AI
             if (ySort == null) ySort = gameObject.AddComponent<YSortRenderer>();
 
             ConfigureArchetypeStats();
-            _groanTimer = Random.Range(3f, 11f);
+            _groanTimer = Random.Range(8f, 22f);
             PickNewWanderTarget();
         }
 
@@ -161,8 +166,11 @@ namespace LastBlock.AI
                 _targetInvestigatePos = sound.Position;
                 if (CurrentState != ZombieState.Chase)
                 {
-                    if (CurrentState != ZombieState.InvestigateSound && AudioManager.Instance != null && dist < 18f)
-                        AudioManager.Instance.PlayAtPosition("zombie_alert", transform.position, 0.50f, 18f);
+                    if (CurrentState != ZombieState.InvestigateSound && AudioManager.Instance != null && dist < 13f && _alertVocalCooldown <= 0f)
+                    {
+                        if (AudioManager.Instance.PlayZombieVocal("groan", transform.position, Archetype, 0.24f, 13f))
+                            _alertVocalCooldown = 12f;
+                    }
 
                     CurrentState = ZombieState.InvestigateSound;
                     _stateTimer = 10f;
@@ -174,6 +182,11 @@ namespace LastBlock.AI
         /// <summary>
         /// Direct alert trigger used by Adaptive AI Director for migrating hordes.
         /// </summary>
+        public void RestoreSavedHealth(float health)
+        {
+            CurrentHealth = Mathf.Clamp(health, 1f, MaxHealth);
+        }
+
         public void OrderMigrateToward(Vector2 destination)
         {
             if (IsDead) return;
@@ -327,8 +340,11 @@ namespace LastBlock.AI
 
             if (inZombieVisionCone && _grid != null && _grid.HasLineOfSight(myPos, playerPos))
             {
-                if (CurrentState != ZombieState.Chase && AudioManager.Instance != null)
-                    AudioManager.Instance.PlayAtPosition("zombie_alert", myPos, 0.65f, 20f);
+                if (CurrentState != ZombieState.Chase && AudioManager.Instance != null && _alertVocalCooldown <= 0f)
+                {
+                    if (AudioManager.Instance.PlayZombieVocal("alert", myPos, Archetype, 0.36f, 15f))
+                        _alertVocalCooldown = 14f;
+                }
 
                 CurrentState = ZombieState.Chase;
                 _targetInvestigatePos = playerPos;
@@ -408,11 +424,12 @@ namespace LastBlock.AI
 
             Vector2 myPos = _rb.position;
 
-            // Check if blocked by an adjacent closed Door or Barricaded Window!
+            // Check if blocked by an adjacent closed Door or Barricaded/Intact Window!
             DoorAndWindowInteractable blockingPortal = FindBlockingPortalAhead(myPos);
             if (blockingPortal != null && !blockingPortal.CanPlayerPassThrough)
             {
                 _rb.linearVelocity = Vector2.zero;
+                IsClimbingWindow = false;
 
                 // Calm wandering zombies stay inside their room instead of destroying level barricades unprovoked!
                 if (CurrentState == ZombieState.Wander || CurrentState == ZombieState.Idle)
@@ -422,10 +439,28 @@ namespace LastBlock.AI
                     return;
                 }
 
+                // Zombies can only break intact/barricaded windows if they decide they want to!
+                if (blockingPortal.IsWindow && !EvaluateZombieWindowBreakDesire(blockingPortal))
+                {
+                    if (CurrentState != ZombieState.Chase)
+                    {
+                        CurrentState = ZombieState.Wander;
+                        PickNewWanderTarget();
+                    }
+                    else
+                    {
+                        // Nudge away from ignored window so A* looks for a door or alternate route
+                        Vector2 away = (myPos - (Vector2)blockingPortal.transform.position).normalized;
+                        _rb.linearVelocity = away * (MoveSpeed * 0.45f);
+                    }
+                    _repathTimer = 0.25f;
+                    return;
+                }
+
                 if (_attackCooldown <= 0f)
                 {
-                    _attackCooldown = 1.15f;
-                    blockingPortal.ApplyBashDamage(AttackDamage * 1.2f, true);
+                    _attackCooldown = blockingPortal.IsWindow ? 1.30f : 1.15f;
+                    blockingPortal.ApplyBashDamage(AttackDamage * 1.15f, true);
                 }
                 return;
             }
@@ -462,6 +497,21 @@ namespace LastBlock.AI
                 if (standingCell != null && standingCell.IsWater)
                     speedMult *= standingCell.IsDeepWater ? 0.42f : 0.56f;
 
+                // Slow zombies noticeably while clambering/vaulting through open or broken windows!
+                DoorAndWindowInteractable climbingWindow = ResolveActivePassableWindow(myPos, standingCell, blockingPortal);
+                IsClimbingWindow = climbingWindow != null;
+                if (IsClimbingWindow)
+                {
+                    speedMult *= ComputeWindowClimbSpeedMultiplier(Archetype, climbingWindow.IsGlassBroken);
+                    _windowClimbSoundCooldown -= fdt;
+                    if (_windowClimbSoundCooldown <= 0f && AudioManager.Instance != null)
+                    {
+                        _windowClimbSoundCooldown = 0.65f;
+                        string climbClip = climbingWindow.IsGlassBroken ? "step_glass" : "step_wood_creak";
+                        AudioManager.Instance.PlayAtPosition(climbClip, climbingWindow.transform.position, 0.52f, 15f, 0.10f);
+                    }
+                }
+
                 float moveSpd = MoveSpeed * speedMult;
                 _rb.linearVelocity = dir * moveSpd;
                 _stridePhase += fdt * moveSpd * (Archetype == ZombieArchetype.Sprinter ? 5.8f : 4.2f);
@@ -474,8 +524,79 @@ namespace LastBlock.AI
             }
             else
             {
+                IsClimbingWindow = false;
                 _rb.linearVelocity = Vector2.zero;
             }
+        }
+
+        public static float ComputeWindowClimbSpeedMultiplier(ZombieArchetype archetype, bool isGlassBroken)
+        {
+            if (isGlassBroken)
+                return archetype == ZombieArchetype.Sprinter ? 0.19f : 0.23f;
+            return archetype == ZombieArchetype.Sprinter ? 0.25f : 0.30f;
+        }
+
+        public bool EvaluateZombieWindowBreakDesire(DoorAndWindowInteractable window, float? deterministicRoll = null)
+        {
+            if (window == null || !window.IsWindow || window.CanPlayerPassThrough)
+                return false;
+
+            if (CurrentState == ZombieState.Wander || CurrentState == ZombieState.Idle)
+                return false;
+
+            Vector2Int key = window.CellCoords;
+            float now = Time.time;
+
+            if (!deterministicRoll.HasValue && _windowIgnoreUntil.TryGetValue(key, out float ignoreUntil) && now < ignoreUntil)
+            {
+                // Allow a fresh decision only if the zombie just entered active Chase
+                if (CurrentState != ZombieState.Chase)
+                    return false;
+            }
+
+            if (!deterministicRoll.HasValue && _windowBreakIntent.TryGetValue(key, out bool cachedWants))
+                return cachedWants;
+
+            float desireChance = CurrentState == ZombieState.Chase ? 0.72f : 0.30f;
+            float roll = deterministicRoll ?? Random.value;
+            bool wantsToBreak = roll < desireChance;
+
+            if (!deterministicRoll.HasValue)
+            {
+                if (wantsToBreak)
+                {
+                    _windowBreakIntent[key] = true;
+                    _windowIgnoreUntil.Remove(key);
+                }
+                else
+                {
+                    _windowBreakIntent.Remove(key);
+                    _windowIgnoreUntil[key] = now + 11f;
+                }
+            }
+            return wantsToBreak;
+        }
+
+        private DoorAndWindowInteractable ResolveActivePassableWindow(
+            Vector2 myPos,
+            WorldCell standingCell,
+            DoorAndWindowInteractable aheadPortal)
+        {
+            if (standingCell?.Portal != null && standingCell.Portal.IsPassableWindow)
+                return standingCell.Portal;
+
+            if (aheadPortal != null && aheadPortal.IsPassableWindow &&
+                Vector2.Distance(myPos, aheadPortal.transform.position) <= 0.68f)
+                return aheadPortal;
+
+            if (_grid != null && _waypointIndex < _waypoints.Count)
+            {
+                var wpCell = _grid.GetCellAtWorld(_waypoints[_waypointIndex]);
+                if (wpCell?.Portal != null && wpCell.Portal.IsPassableWindow &&
+                    Vector2.Distance(myPos, wpCell.Portal.transform.position) <= 0.68f)
+                    return wpCell.Portal;
+            }
+            return null;
         }
 
         private DoorAndWindowInteractable FindBlockingPortalAhead(Vector2 myPos)
@@ -530,10 +651,9 @@ namespace LastBlock.AI
 
             if (AudioManager.Instance != null)
             {
-                string sfx = _activeAttackKind == ZombieAttackKind.BiteLunge ? "zombie_alert" : "zombie_groan";
-                float vol = _activeAttackKind == ZombieAttackKind.BiteLunge ? 0.72f : 0.55f;
-                float pitchVar = _activeAttackKind == ZombieAttackKind.BiteLunge ? 0.18f : 0.12f;
-                AudioManager.Instance.PlayAtPosition(sfx, myPos, vol, 16f, pitchVar);
+                string kind = _activeAttackKind == ZombieAttackKind.BiteLunge ? "alert" : "groan";
+                float vol = _activeAttackKind == ZombieAttackKind.BiteLunge ? 0.32f : 0.24f;
+                AudioManager.Instance.PlayZombieVocal(kind, myPos, Archetype, vol, 13f);
             }
         }
 
@@ -611,7 +731,7 @@ namespace LastBlock.AI
             }
 
             if (AudioManager.Instance != null)
-                AudioManager.Instance.PlayAtPosition("zombie_attack", myPos, 0.78f, 18f);
+                AudioManager.Instance.PlayZombieVocal("attack", myPos, Archetype, 0.40f, 14f, bypassGlobalThrottle: false);
 
             float maxReach = _activeAttackKind == ZombieAttackKind.BiteLunge ? 1.14f : 1.06f;
             float maxHalfAngle = _activeAttackKind == ZombieAttackKind.BiteLunge ? 32f : 38f;
@@ -838,48 +958,49 @@ namespace LastBlock.AI
         {
             if (AudioManager.Instance == null) return;
             if (_closeWarningCooldown > 0f) _closeWarningCooldown -= dt;
+            if (_alertVocalCooldown > 0f) _alertVocalCooldown -= dt;
 
             Vector2 myPos = transform.position;
             float distToPlayer = _player != null ? Vector2.Distance(myPos, _player.transform.position) : 999f;
             bool pursuing = CurrentState == ZombieState.Chase || CurrentState == ZombieState.AttackPlayer;
             bool investigating = CurrentState == ZombieState.InvestigateSound || CurrentState == ZombieState.InvestigateLight;
 
-            // Immediate close-range audio warning when an unseen zombie sneaks up from behind or around a corner!
-            if (!visibleToPlayer && (pursuing || investigating) && distToPlayer <= 4.8f && _closeWarningCooldown <= 0f)
+            // Quiet, clear close-range warning when an unseen zombie sneaks right behind you
+            if (!visibleToPlayer && (pursuing || investigating) && distToPlayer <= 4.2f && _closeWarningCooldown <= 0f)
             {
-                _closeWarningCooldown = 4.2f;
-                _groanTimer = Random.Range(2.0f, 3.4f);
-                string warnClip = (Archetype == ZombieArchetype.Sprinter || distToPlayer <= 2.8f) ? "zombie_alert" : "zombie_groan";
-                AudioManager.Instance.PlayAtPosition(warnClip, myPos, 0.84f, 18f, 0.11f);
+                _closeWarningCooldown = 9.0f;
+                _groanTimer = Random.Range(6.0f, 10.5f);
+                string warnKind = (Archetype == ZombieArchetype.Sprinter || distToPlayer <= 2.4f) ? "alert" : "groan";
+                AudioManager.Instance.PlayZombieVocal(warnKind, myPos, Archetype, 0.38f, 13f, bypassGlobalThrottle: true);
                 return;
             }
 
-            // Cap timer when zombie switches into close pursuit so it never stays silent for 10+ seconds
-            if (pursuing && distToPlayer <= 7.0f && _groanTimer > 2.6f)
-                _groanTimer = Random.Range(0.9f, 2.2f);
+            // Cap timer gently when entering close chase without spamming
+            if (pursuing && distToPlayer <= 6.5f && _groanTimer > 7.5f)
+                _groanTimer = Random.Range(3.2f, 6.2f);
 
             _groanTimer -= dt;
             if (_groanTimer <= 0f)
             {
                 if (pursuing && distToPlayer <= 7.0f)
                 {
-                    _groanTimer = Random.Range(1.8f, 3.4f);
-                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.76f, 22f, 0.12f);
+                    _groanTimer = Random.Range(6.5f, 11.5f);
+                    AudioManager.Instance.PlayZombieVocal("groan", myPos, Archetype, 0.32f, 15f);
                 }
                 else if (pursuing)
                 {
-                    _groanTimer = Random.Range(3.2f, 5.4f);
-                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.62f, 22f, 0.10f);
+                    _groanTimer = Random.Range(8.5f, 14.5f);
+                    AudioManager.Instance.PlayZombieVocal("groan", myPos, Archetype, 0.26f, 15f);
                 }
                 else if (investigating)
                 {
-                    _groanTimer = Random.Range(4.2f, 7.2f);
-                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.52f, 18f, 0.10f);
+                    _groanTimer = Random.Range(10.0f, 18.0f);
+                    AudioManager.Instance.PlayZombieVocal("groan", myPos, Archetype, 0.24f, 13f);
                 }
                 else
                 {
-                    _groanTimer = Random.Range(6.5f, 12.0f);
-                    AudioManager.Instance.PlayAtPosition("zombie_groan", myPos, 0.46f, 16f, 0.10f);
+                    _groanTimer = Random.Range(15.0f, 28.0f);
+                    AudioManager.Instance.PlayZombieVocal("groan", myPos, Archetype, 0.18f, 11f);
                 }
             }
         }

@@ -22,7 +22,9 @@ namespace LastBlock.Player
             InventorySystem inventory,
             List<MoodleEntry> output,
             bool isCarryingGenerator = false,
-            bool isGrabbedByZombie = false)
+            bool isGrabbedByZombie = false,
+            bool isCarryingCrate = false,
+            int carriedCrateItemCount = 0)
         {
             output.Clear();
             if (health == null) return;
@@ -44,6 +46,16 @@ namespace LastBlock.Player
                 {
                     Code = "CARRY",
                     TitleUk = "ГЕНЕРАТОР У РУКАХ",
+                    DetailUk = "Руки зайняті, біг і зброя недоступні! [ПКМ / B] — поставити на землю.",
+                    Severity = MoodleSeverity.Yellow
+                });
+            }
+            else if (isCarryingCrate)
+            {
+                output.Add(new MoodleEntry
+                {
+                    Code = "CARRY_CRATE",
+                    TitleUk = $"СКРИНЯ В РУКАХ ({carriedCrateItemCount} предм.)",
                     DetailUk = "Руки зайняті, біг і зброя недоступні! [ПКМ / B] — поставити на землю.",
                     Severity = MoodleSeverity.Yellow
                 });

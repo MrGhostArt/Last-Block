@@ -604,5 +604,75 @@ namespace LastBlock.Tests
 
             UnityEngine.Object.DestroyImmediate(playerGo);
         }
+
+        [Test]
+        public void DayNightDurationAndZombieWindowRules_MatchConfiguredTimingsAndSlowdowns()
+        {
+            // Day (05:30..20:30 = 15 game hours) -> 15 real minutes = 900s -> 60s/hour
+            Assert.AreEqual(60f, GameConstants.DayRealSecondsPerGameHour, 0.05f);
+            // Night (20:30..05:30 = 9 game hours) -> 10 real minutes = 600s -> 66.67s/hour
+            Assert.AreEqual(66.6667f, GameConstants.NightRealSecondsPerGameHour, 0.05f);
+
+            // Zombie window vaulting must severely slow all archetypes, especially through broken glass
+            float walkerOpen = ZombieAI.ComputeWindowClimbSpeedMultiplier(ZombieArchetype.Walker, isGlassBroken: false);
+            float walkerBroken = ZombieAI.ComputeWindowClimbSpeedMultiplier(ZombieArchetype.Walker, isGlassBroken: true);
+            float sprinterBroken = ZombieAI.ComputeWindowClimbSpeedMultiplier(ZombieArchetype.Sprinter, isGlassBroken: true);
+            Assert.Less(walkerOpen, 0.35f);
+            Assert.Less(walkerBroken, walkerOpen);
+            Assert.Less(sprinterBroken, walkerBroken);
+
+            if (!CanInstantiateUnityGameObjects())
+                return;
+
+            var grid = new WorldGrid(16, 16);
+            var winGo = new GameObject("TestWindow");
+            winGo.AddComponent<SpriteRenderer>();
+            winGo.AddComponent<BoxCollider2D>();
+            var win = winGo.AddComponent<DoorAndWindowInteractable>();
+            win.Initialize(grid, new Vector2Int(6, 6), isWindow: true, isLocked: false);
+
+            // First moderate zombie thump damages glass integrity without instant 1-hit shatter
+            bool shatteredFirst = win.ApplyBashDamage(15f, fromZombie: true);
+            Assert.IsFalse(shatteredFirst);
+            Assert.IsFalse(win.IsGlassBroken);
+
+            // Follow-up thumps shatter the glass and make window passable
+            bool shatteredAfter = win.ApplyBashDamage(22f, fromZombie: true);
+            Assert.IsTrue(shatteredAfter);
+            Assert.IsTrue(win.IsGlassBroken);
+            Assert.IsTrue(win.IsPassableWindow);
+
+            UnityEngine.Object.DestroyImmediate(winGo);
+        }
+
+        [Test]
+        public void ContainerTransferAndCrateCarry_DepositsStackCleanlyAndShowsCarryMoodle()
+        {
+            if (!CanInstantiateUnityGameObjects())
+                return;
+
+            var cGo = new GameObject("LD_Loot_WarehouseCrate");
+            var cont = cGo.AddComponent<WorldContainer>();
+            cont.ContainerTitleUk = "Ящик будматеріалів";
+            Assert.IsTrue(cont.InferIsPortableCrate(), "Wooden crates must be recognized as portable.");
+
+            var p1 = ItemInstance.Create("wood_plank", 3);
+            var p2 = ItemInstance.Create("wood_plank", 4);
+            Assert.IsTrue(cont.TryDepositItem(p1));
+            Assert.IsTrue(cont.TryDepositItem(p2));
+            Assert.AreEqual(1, cont.Items.Count, "Depositing matching stackable items should merge into one slot.");
+            Assert.AreEqual(7, cont.Items[0].Quantity);
+
+            var hGo = new GameObject("TestCrateCarrier");
+            var health = hGo.AddComponent<AnatomicalHealthSystem>();
+            var inv = hGo.AddComponent<InventorySystem>();
+            health.ResetFullHealth();
+            var moodles = new List<MoodleEntry>();
+            MoodleSystem.EvaluateMoodles(health, inv, moodles, isCarryingGenerator: false, isGrabbedByZombie: false, isCarryingCrate: true, carriedCrateItemCount: 3);
+            Assert.IsTrue(moodles.Exists(m => m.Code == "CARRY_CRATE" && m.Severity == MoodleSeverity.Yellow));
+
+            UnityEngine.Object.DestroyImmediate(hGo);
+            UnityEngine.Object.DestroyImmediate(cGo);
+        }
     }
 }

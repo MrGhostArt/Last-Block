@@ -111,6 +111,50 @@ namespace LastBlock.Player
             AddMedicalEntry(BodyZone.Torso, "Прибуття до Сектора-7Д. Показники в нормі.", 1, 8f, false);
         }
 
+        public void RestoreSavedState(
+            string codeName,
+            int daysSurvived,
+            float totalHours,
+            float distanceMeters,
+            int zombiesNeutralized,
+            int walkersKilled,
+            int sprintersKilled,
+            int hazmatsKilled,
+            int shotsFired,
+            int meleeStrikes,
+            int barricadesBuilt,
+            int totalInjuries,
+            IList<MedicalChartRecord> medicalChart,
+            IList<string> discoveredLoreIds)
+        {
+            SurvivorCodeName = string.IsNullOrWhiteSpace(codeName) ? "Вцілілий #01" : codeName;
+            DaysSurvived = Mathf.Max(1, daysSurvived);
+            TotalHoursSurvived = Mathf.Max(0f, totalHours);
+            DistanceWalkedMeters = Mathf.Max(0f, distanceMeters);
+            ZombiesNeutralized = Mathf.Max(0, zombiesNeutralized);
+            WalkersKilled = Mathf.Max(0, walkersKilled);
+            SprintersKilled = Mathf.Max(0, sprintersKilled);
+            HazmatsKilled = Mathf.Max(0, hazmatsKilled);
+            ShotsFired = Mathf.Max(0, shotsFired);
+            MeleeStrikes = Mathf.Max(0, meleeStrikes);
+            BarricadesBuilt = Mathf.Max(0, barricadesBuilt);
+            TotalInjuriesSustained = Mathf.Max(0, totalInjuries);
+
+            _medicalChart.Clear();
+            if (medicalChart != null)
+            {
+                for (int i = 0; i < medicalChart.Count; i++)
+                    if (medicalChart[i] != null) _medicalChart.Add(medicalChart[i]);
+            }
+
+            _discoveredLoreNoteIds.Clear();
+            if (discoveredLoreIds != null)
+            {
+                for (int i = 0; i < discoveredLoreIds.Count; i++)
+                    if (!string.IsNullOrEmpty(discoveredLoreIds[i])) _discoveredLoreNoteIds.Add(discoveredLoreIds[i]);
+            }
+        }
+
         public void UpdateTimeSurvived(int currentDay, float totalHours)
         {
             DaysSurvived = Mathf.Max(1, currentDay);

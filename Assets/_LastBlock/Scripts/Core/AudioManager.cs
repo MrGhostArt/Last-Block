@@ -22,6 +22,17 @@ namespace LastBlock.Core
         private float _heartbeatIntensity; // 0 = calm, 1 = critical low blood/panic
         private WeatherType _currentWeather = WeatherType.Overcast;
 
+        // Global zombie vocal anti-spam & non-repeating variant state
+        private static readonly string[] ZombieGroanVariants = { "zombie_groan", "zombie_groan_2", "zombie_groan_3", "zombie_groan_4" };
+        private static readonly string[] ZombieAlertVariants = { "zombie_alert", "zombie_alert_2" };
+        private static readonly string[] ZombieAttackVariants = { "zombie_attack", "zombie_attack_2" };
+        private float _nextGlobalGroanTime;
+        private float _nextGlobalAlertTime;
+        private float _nextGlobalAttackTime;
+        private int _lastGroanIdx = -1;
+        private int _lastAlertIdx = -1;
+        private int _lastAttackIdx = -1;
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -30,6 +41,8 @@ namespace LastBlock.Core
                 return;
             }
             Instance = this;
+            GameInput.EnsureInitialized();
+            AudioListener.volume = GameInput.MasterVolume;
             InitializeSources();
         }
 
@@ -81,6 +94,7 @@ namespace LastBlock.Core
         {
             float dt = Time.unscaledDeltaTime * 3f;
             float indoorMult = Mathf.Lerp(1f, 0.35f, _indoorDampening);
+            float ambVol = GameInput.AmbientVolume;
 
             float targetWind = _currentWeather switch
             {
@@ -88,14 +102,14 @@ namespace LastBlock.Core
                 WeatherType.LightRain => 0.25f,
                 WeatherType.DenseFog => 0.16f,
                 _ => 0.22f
-            } * indoorMult;
+            } * indoorMult * ambVol;
 
             float targetRain = _currentWeather switch
             {
                 WeatherType.ColdStorm => 0.50f,
                 WeatherType.LightRain => 0.30f,
                 _ => 0.0f
-            } * indoorMult;
+            } * indoorMult * ambVol;
 
             if (_windSource != null)
                 _windSource.volume = Mathf.MoveTowards(_windSource.volume, targetWind, dt);
@@ -104,7 +118,7 @@ namespace LastBlock.Core
 
             if (_heartbeatSource != null)
             {
-                float targetHbVol = _heartbeatIntensity > 0.12f ? Mathf.Lerp(0.08f, 0.68f, _heartbeatIntensity) : 0f;
+                float targetHbVol = (_heartbeatIntensity > 0.12f ? Mathf.Lerp(0.08f, 0.68f, _heartbeatIntensity) : 0f) * GameInput.SfxVolume;
                 _heartbeatSource.volume = Mathf.MoveTowards(_heartbeatSource.volume, targetHbVol, dt);
                 _heartbeatSource.pitch = Mathf.Lerp(0.92f, 1.48f, _heartbeatIntensity);
             }
@@ -136,7 +150,7 @@ namespace LastBlock.Core
             var src = GetAvailableSource();
             src.panStereo = 0f;
             src.pitch = pitch;
-            src.volume = Mathf.Clamp01(volume);
+            src.volume = Mathf.Clamp01(volume * GameInput.SfxVolume);
             src.PlayOneShot(clip);
         }
 
@@ -160,8 +174,85 @@ namespace LastBlock.Core
             var src = GetAvailableSource();
             src.panStereo = stereoPan;
             src.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
-            src.volume = Mathf.Clamp01(baseVolume * distFactor);
+            src.volume = Mathf.Clamp01(baseVolume * distFactor * GameInput.SfxVolume);
             src.PlayOneShot(clip);
+        }
+
+        /// <summary>
+        /// Plays a varied, archetype-pitched zombie vocalization with global anti-spam throttling
+        /// and smooth distance attenuation so nearby hordes never stack into loud repetitive noise.
+        /// </summary>
+        public bool PlayZombieVocal(
+            string kind,
+            Vector2 worldPos,
+            ZombieArchetype archetype,
+            float baseVolume,
+            float maxHearingDist,
+            bool bypassGlobalThrottle = false)
+        {
+            if (_listenerTarget != null && Vector2.Distance(_listenerTarget.position, worldPos) >= maxHearingDist)
+                return false;
+
+            float now = Time.time;
+            string clipName;
+            if (kind == "attack")
+            {
+                if (!bypassGlobalThrottle && now < _nextGlobalAttackTime) return false;
+                _nextGlobalAttackTime = now + 0.45f;
+                clipName = PickNonRepeating(ZombieAttackVariants, ref _lastAttackIdx);
+            }
+            else if (kind == "alert")
+            {
+                if (!bypassGlobalThrottle && now < _nextGlobalAlertTime) return false;
+                _nextGlobalAlertTime = now + 1.85f;
+                clipName = PickNonRepeating(ZombieAlertVariants, ref _lastAlertIdx);
+            }
+            else
+            {
+                if (!bypassGlobalThrottle && now < _nextGlobalGroanTime) return false;
+                _nextGlobalGroanTime = now + Random.Range(4.8f, 6.8f);
+                clipName = PickNonRepeating(ZombieGroanVariants, ref _lastGroanIdx);
+            }
+
+            var clip = GetClip(clipName);
+            if (clip == null) return false;
+
+            float distFactor = 1f;
+            float stereoPan = 0f;
+            if (_listenerTarget != null)
+            {
+                Vector2 listenerPos = _listenerTarget.position;
+                float d = Vector2.Distance(listenerPos, worldPos);
+                if (d >= maxHearingDist) return false;
+                distFactor = Mathf.Pow(1f - Mathf.Clamp01(d / maxHearingDist), 1.55f);
+                float panRange = Mathf.Max(4.2f, maxHearingDist * 0.45f);
+                stereoPan = Mathf.Clamp((worldPos.x - listenerPos.x) / panRange, -0.82f, 0.82f);
+            }
+
+            float archPitch = archetype switch
+            {
+                ZombieArchetype.Sprinter => Random.Range(1.06f, 1.22f),
+                ZombieArchetype.ArmoredHazmat => Random.Range(0.74f, 0.88f),
+                _ => Random.Range(0.90f, 1.08f)
+            };
+
+            var src = GetAvailableSource();
+            src.panStereo = stereoPan;
+            src.pitch = archPitch;
+            src.volume = Mathf.Clamp01(baseVolume * distFactor * GameInput.SfxVolume);
+            src.PlayOneShot(clip);
+            return true;
+        }
+
+        private static string PickNonRepeating(string[] pool, ref int lastIdx)
+        {
+            if (pool == null || pool.Length == 0) return string.Empty;
+            if (pool.Length == 1) return pool[0];
+            int idx = Random.Range(0, pool.Length);
+            if (idx == lastIdx)
+                idx = (idx + 1 + Random.Range(0, pool.Length - 1)) % pool.Length;
+            lastIdx = idx;
+            return pool[idx];
         }
 
         private AudioSource GetAvailableSource()

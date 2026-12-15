@@ -1303,6 +1303,21 @@ namespace LastBlock.Editor
         private static void CreateStationPrefab(string name, StationKind kind, string titleUk, string spritePath, bool startActive)
         {
             var go = BuildBasePropObject(name, spritePath, true);
+            if (kind == StationKind.FuelPump)
+            {
+                var col = go.GetComponent<BoxCollider2D>();
+                if (col != null)
+                {
+                    col.size = new Vector2(0.90f, 0.48f);
+                    col.offset = new Vector2(0f, 0.02f);
+                }
+                var shadow = go.transform.Find("ContactShadow");
+                if (shadow != null)
+                {
+                    shadow.localPosition = new Vector3(0.03f, -0.06f, 0f);
+                    shadow.localScale = new Vector3(1.0f, 0.48f, 1f);
+                }
+            }
             var st = go.AddComponent<WorldStation>();
             st.Kind = kind;
             st.TitleUk = titleUk;

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using LastBlock.Core;
+using LastBlock.Inventory;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 
@@ -13,6 +14,8 @@ namespace LastBlock.World
         public RectInt Bounds;
         public RoofCutawayController RoofController;
         public List<Light2D> InteriorLights = new List<Light2D>();
+        public List<LightSwitchInteractable> LightSwitches = new List<LightSwitchInteractable>();
+        public bool LightsSwitchedOn = true;
         public WorldStation LocalGenerator;
     }
 
@@ -304,6 +307,98 @@ namespace LastBlock.World
             }
 
             return st;
+        }
+
+        /// <summary>
+        /// Detaches a portable crate container from the world so the player can carry it in both hands with its contents.
+        /// </summary>
+        public bool PickupCrateContainer(WorldContainer crate, out string titleUk, out List<ItemInstance> contents)
+        {
+            titleUk = "Ящик";
+            contents = new List<ItemInstance>();
+            if (crate == null || !crate.InferIsPortableCrate())
+                return false;
+
+            titleUk = string.IsNullOrWhiteSpace(crate.ContainerTitleUk) ? titleUk : crate.ContainerTitleUk;
+            for (int i = 0; i < crate.Items.Count; i++)
+            {
+                if (crate.Items[i] != null && crate.Items[i].Quantity > 0)
+                    contents.Add(crate.Items[i].Clone());
+            }
+
+            if (GridData != null)
+            {
+                var cell = GridData.GetCellAtWorld(crate.transform.position);
+                if (cell != null) cell.IsLowProp = false;
+            }
+
+            _containers.Remove(crate);
+            if (Application.isPlaying) Destroy(crate.gameObject);
+            else DestroyImmediate(crate.gameObject);
+            return true;
+        }
+
+        /// <summary>
+        /// Places a carried crate onto the nearest clear walkable tile (front tile first, fallback around player)
+        /// preserving all items stored inside.
+        /// </summary>
+        public WorldContainer PlaceCarriedCrate(Vector2 playerPos, Vector2 aimDir, string titleUk, IList<ItemInstance> contents)
+        {
+            if (GridData == null) return null;
+
+            Vector2Int frontCell = GridData.WorldToCell(playerPos + aimDir * 1.05f);
+            Vector2Int feetCell = GridData.WorldToCell(playerPos);
+            Vector2Int chosen = feetCell;
+            bool foundSpot = false;
+
+            Vector2Int[] candidates =
+            {
+                frontCell,
+                feetCell,
+                frontCell + Vector2Int.up,
+                frontCell + Vector2Int.down,
+                frontCell + Vector2Int.left,
+                frontCell + Vector2Int.right
+            };
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                var c = candidates[i];
+                var cell = GridData.GetCell(c.x, c.y);
+                if (cell != null && !cell.IsWall && !cell.IsLowProp && !cell.IsWater && cell.Portal == null)
+                {
+                    chosen = c;
+                    foundSpot = true;
+                    break;
+                }
+            }
+
+            if (!foundSpot) return null;
+            return SpawnPlacedCrateAtCell(chosen.x, chosen.y, titleUk, contents);
+        }
+
+        public WorldContainer SpawnPlacedCrateAtCell(int x, int y, string titleUk, IList<ItemInstance> contents)
+        {
+            var go = SpawnProp("World/prop_crate", x, y, true);
+            go.name = $"PortableCrate_{x}_{y}";
+            go.tag = "Container";
+            ParentToRuntimeRoot(go);
+
+            var cont = go.AddComponent<WorldContainer>();
+            cont.ContainerTitleUk = string.IsNullOrWhiteSpace(titleUk) ? "Ящик" : titleUk;
+            cont.IsPortableCrate = true;
+            cont.HasBeenSearched = true;
+            cont.BuildingId = GridData != null ? GridData.GetBuildingIdAtWorld(go.transform.position) : -1;
+            if (contents != null)
+            {
+                for (int i = 0; i < contents.Count; i++)
+                {
+                    if (contents[i] != null && contents[i].Definition != null && contents[i].Quantity > 0)
+                        cont.Items.Add(contents[i].Clone());
+                }
+            }
+            _containers.Add(cont);
+            return cont;
         }
 
         /// <summary>

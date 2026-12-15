@@ -101,24 +101,39 @@ namespace LastBlock.Vision
                 }
             }
 
-            // Building interior lights (shut off permanently on Day 4 unless local generator is active!)
+            // Building interior lights (controlled by wall switches AND requires city grid or active local generator!)
             if (_buildings != null)
             {
                 for (int i = 0; i < _buildings.Count; i++)
                 {
                     var b = _buildings[i];
                     bool hasPower = cityPowerOnline || (b.LocalGenerator != null && b.LocalGenerator.IsActive);
+                    bool lightsActive = hasPower && b.LightsSwitchedOn;
+
                     for (int j = 0; j < b.InteriorLights.Count; j++)
                     {
                         var l = b.InteriorLights[j];
                         if (l == null) continue;
-                        l.enabled = hasPower;
-                        if (hasPower)
+                        l.enabled = lightsActive;
+                        if (lightsActive)
                         {
                             // Subtle dying-grid fluorescent flicker before collapse
-                            float flicker = cityPowerOnline && Random.value < 0.008f ? 0.25f : 0.65f;
+                            float flicker = cityPowerOnline && Random.value < 0.004f ? 0.42f : 0.88f;
                             l.intensity = flicker;
                         }
+
+                        var haloTr = l.transform.Find("VolumetricHalo");
+                        if (haloTr != null)
+                        {
+                            var hSr = haloTr.GetComponent<SpriteRenderer>();
+                            if (hSr != null) hSr.enabled = lightsActive;
+                        }
+                    }
+
+                    for (int s = 0; s < b.LightSwitches.Count; s++)
+                    {
+                        if (b.LightSwitches[s] != null)
+                            b.LightSwitches[s].RefreshVisual(hasPower, b.LightsSwitchedOn);
                     }
                 }
             }

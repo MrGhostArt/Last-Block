@@ -19,6 +19,7 @@ namespace LastBlock.World
         public bool IsGlassBroken;
         public int BarricadeTier; // 0..3
         public float StructureHealth = 120f;
+        public float GlassIntegrity = 32f;
         public float BarricadeHealth;
 
         public Vector2Int CellCoords;
@@ -29,6 +30,7 @@ namespace LastBlock.World
         private ShadowCaster2D _shadowCaster;
 
         public bool CanPlayerPassThrough => BarricadeTier == 0 && (IsWindow ? (IsOpen || IsGlassBroken) : IsOpen);
+        public bool IsPassableWindow => IsWindow && CanPlayerPassThrough;
         public bool BlocksVision => IsWindow ? BarricadeTier >= 2 : !IsOpen;
 
         public void Initialize(WorldGrid grid, Vector2Int coords, bool isWindow, bool isLocked = false, bool preservePreconfiguredState = false)
@@ -52,6 +54,7 @@ namespace LastBlock.World
                     IsOpen = true;
             }
             StructureHealth = isWindow ? 70f : 140f;
+            GlassIntegrity = (isWindow && !IsGlassBroken) ? 32f : 0f;
 
             _mainRenderer = GetComponent<SpriteRenderer>();
             _mainRenderer.sortingLayerName = GameConstants.SortEntities;
@@ -189,12 +192,13 @@ namespace LastBlock.World
             return true;
         }
 
-        public void SmashWindowGlass()
+        public void SmashWindowGlass(bool fromZombie = false)
         {
             if (!IsWindow || IsGlassBroken) return;
             IsGlassBroken = true;
             IsOpen = true;
-            EmitPortalSound("window_break", 28f, "Розбиття віконного скла!");
+            GlassIntegrity = 0f;
+            EmitPortalSound("window_break", 28f, "Розбиття віконного скла!", !fromZombie);
 
             // Scatter broken glass hazard on indoor/outdoor adjacent tiles!
             if (_grid != null)
@@ -231,8 +235,21 @@ namespace LastBlock.World
         {
             if (IsWindow && !IsGlassBroken && BarricadeTier == 0)
             {
-                SmashWindowGlass();
-                return true;
+                if (!fromZombie)
+                {
+                    SmashWindowGlass(false);
+                    return true;
+                }
+
+                GlassIntegrity -= Mathf.Max(1f, damage);
+                if (GlassIntegrity <= 0f)
+                {
+                    SmashWindowGlass(true);
+                    return true;
+                }
+
+                EmitPortalSound("door_bash", 10.5f, "Стукіт у віконне скло", false);
+                return false;
             }
 
             EmitPortalSound("door_bash", 9.5f, "Удар у двері/барикаду", !fromZombie);

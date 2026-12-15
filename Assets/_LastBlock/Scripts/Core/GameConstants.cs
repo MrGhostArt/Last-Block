@@ -23,7 +23,14 @@ namespace LastBlock.Core
         // World Degradation Schedule (Core Loop Phase 5)
         public const int WaterShutoffDay = 3;
         public const int PowerShutoffDay = 4;
-        public const float RealSecondsPerGameHour = 15f; // 6 minutes per full 24h survival day
+        // 15 real min Day (05:30..20:30 = 15 game hours) + 10 real min Night (20:30..05:30 = 9 game hours) = 25 min full cycle
+        public const float DayStartHour = 5.5f;
+        public const float NightStartHour = 20.5f;
+        public const float DayDurationRealMinutes = 15f;
+        public const float NightDurationRealMinutes = 10f;
+        public const float DayRealSecondsPerGameHour = (DayDurationRealMinutes * 60f) / (NightStartHour - DayStartHour); // 60.0s / game hour
+        public const float NightRealSecondsPerGameHour = (NightDurationRealMinutes * 60f) / (24f - (NightStartHour - DayStartHour)); // 66.67s / game hour
+        public const float RealSecondsPerGameHour = 62.5f; // Average across full 25-minute cycle
 
         // Physics2D Layer Indices (matching ProjectSettings/TagManager.asset)
         public const int LayerDefault = 0;

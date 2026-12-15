@@ -56,9 +56,7 @@ TextureImporter:
   spriteGenerateFallbackPhysicsShape: 1
   alphaUsage: 1
   alphaIsTransparency: 1
-  spriteTessellationMethod: 0
   spriteTessellationDetail: -1
-  spriteGeometrySubdivision: -1
   textureType: 8
   textureShape: 1
   singleChannelComponent: 0
@@ -118,8 +116,8 @@ TextureImporter:
       name: player_fishing_rod_0
       rect:
         serializedVersion: 2
-        x: 1
-        y: 10
+        x: 2
+        y: 12
         width: 42
         height: 25
       alignment: 0

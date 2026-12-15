@@ -354,6 +354,70 @@ namespace LastBlock.Player
             GameEvents.RaiseHealthChanged();
         }
 
+        public void RestoreSavedState(
+            float coreHealth,
+            float bloodMl,
+            float pain,
+            float painkillerSuppression,
+            float systemicSepsis,
+            float antibioticShield,
+            float stamina,
+            float hunger,
+            float thirst,
+            float energy,
+            float bodyTempC,
+            float clothingWetness,
+            IList<BodyZoneStatus> savedZones)
+        {
+            EnsureZones();
+            CoreHealth = Mathf.Clamp(coreHealth, 1f, 100f);
+            BloodMl = Mathf.Clamp(bloodMl, 500f, MaxBloodMl);
+            Pain = Mathf.Clamp(pain, 0f, 100f);
+            PainkillerSuppression = Mathf.Clamp(painkillerSuppression, 0f, 100f);
+            SystemicSepsis = Mathf.Clamp(systemicSepsis, 0f, 100f);
+            AntibioticShield = Mathf.Clamp(antibioticShield, 0f, 100f);
+            Stamina = Mathf.Clamp(stamina, 0f, 100f);
+            Hunger = Mathf.Clamp(hunger, 0f, 100f);
+            Thirst = Mathf.Clamp(thirst, 0f, 100f);
+            Energy = Mathf.Clamp(energy, 0f, 100f);
+            BodyTempC = Mathf.Clamp(bodyTempC, 31f, 41f);
+            ClothingWetness = Mathf.Clamp(clothingWetness, 0f, 100f);
+            IsDead = false;
+            CauseOfDeathUk = string.Empty;
+
+            if (savedZones != null)
+            {
+                for (int i = 0; i < savedZones.Count; i++)
+                {
+                    var sz = savedZones[i];
+                    if (sz == null) continue;
+                    var dest = _zones[sz.Zone];
+                    dest.ZoneHealth = Mathf.Clamp(sz.ZoneHealth, 0f, 100f);
+                    dest.IsFractured = sz.IsFractured;
+                    dest.IsSplinted = sz.IsSplinted;
+                    dest.Wounds.Clear();
+                    if (sz.Wounds != null)
+                    {
+                        for (int w = 0; w < sz.Wounds.Count; w++)
+                        {
+                            var sw = sz.Wounds[w];
+                            if (sw == null) continue;
+                            dest.Wounds.Add(new WoundInstance
+                            {
+                                Type = sw.Type,
+                                Bandage = sw.Bandage,
+                                IsSutured = sw.IsSutured,
+                                IsDisinfected = sw.IsDisinfected,
+                                LocalInfection = sw.LocalInfection,
+                                HealProgress = sw.HealProgress
+                            });
+                        }
+                    }
+                }
+            }
+            GameEvents.RaiseHealthChanged();
+        }
+
         public bool ConsumeStamina(float amount)
         {
             if (Stamina < amount * 0.3f) return false;
@@ -721,11 +785,11 @@ namespace LastBlock.Player
                 Stamina = Mathf.Min(100f, Stamina + dt * regen);
             }
 
-            // 2. Metabolic drain (Hunger, Thirst, Energy)
+            // 2. Metabolic drain (Hunger, Thirst, Energy) tuned for 25-minute survival day/night cycle
             float exertion = (isMoving && stance == MoveStance.Sprint) ? 2.1f : isMoving ? 1.15f : 0.75f;
-            Hunger = Mathf.Max(0f, Hunger - dt * 0.22f * exertion);
-            Thirst = Mathf.Max(0f, Thirst - dt * 0.34f * exertion);
-            Energy = Mathf.Max(0f, Energy - dt * 0.14f * exertion);
+            Hunger = Mathf.Max(0f, Hunger - dt * 0.085f * exertion);
+            Thirst = Mathf.Max(0f, Thirst - dt * 0.125f * exertion);
+            Energy = Mathf.Max(0f, Energy - dt * 0.065f * exertion);
 
             if (!isMoving && isIndoors)
                 Energy = Mathf.Min(100f, Energy + dt * 0.65f);

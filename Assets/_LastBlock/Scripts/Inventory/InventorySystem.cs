@@ -256,6 +256,24 @@ namespace LastBlock.Inventory
             GameEvents.RaiseInventoryChanged();
         }
 
+        public void RestoreSavedState(bool hasBackpack, int activeHotbarIndex, IList<ItemInstance> savedSlots)
+        {
+            _slots.Clear();
+            HasBackpackEquipped = hasBackpack;
+            ActiveHotbarIndex = Mathf.Clamp(activeHotbarIndex, 0, HotbarSize - 1);
+            EnsureSlotCapacity();
+            if (savedSlots != null)
+            {
+                int count = Mathf.Min(MaxSlots, savedSlots.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    var s = savedSlots[i];
+                    _slots[i] = (s != null && !string.IsNullOrEmpty(s.ItemId) && s.Definition != null) ? s.Clone() : null;
+                }
+            }
+            GameEvents.RaiseInventoryChanged();
+        }
+
         public void SwapSlots(int indexA, int indexB)
         {
             EnsureSlotCapacity();

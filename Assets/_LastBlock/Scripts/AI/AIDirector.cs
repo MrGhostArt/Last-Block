@@ -21,10 +21,26 @@ namespace LastBlock.AI
 
         public float NoiseHeatLevel { get; private set; }
         public float AdaptiveThreatRating { get; private set; }
-        private float _hordeTimer = 95f;
-        private float _ambientRespawnTimer = 25f;
+        private float _hordeTimer = 260f;
+        private float _ambientRespawnTimer = 60f;
 
         public int ActiveZombieCount => _activeZombies.Count;
+        public IReadOnlyList<ZombieAI> ActiveZombies => _activeZombies;
+
+        public void BindWithoutInitialSpawns(WorldGrid grid, PlayerController player, FieldOfView2D fov)
+        {
+            ClearAllZombies();
+            _grid = grid;
+            _player = player;
+            _fov = fov;
+            NoiseHeatLevel = 0f;
+            _hordeTimer = 260f;
+            _ambientRespawnTimer = 60f;
+
+            var rootGo = new GameObject("InfectedPopulation");
+            rootGo.transform.SetParent(transform, false);
+            _zombieRoot = rootGo.transform;
+        }
 
         private void OnEnable()
         {
@@ -47,8 +63,8 @@ namespace LastBlock.AI
             _player = player;
             _fov = fov;
             NoiseHeatLevel = 0f;
-            _hordeTimer = 135f;
-            _ambientRespawnTimer = 32f;
+            _hordeTimer = 260f;
+            _ambientRespawnTimer = 60f;
 
             var rootGo = new GameObject("InfectedPopulation");
             rootGo.transform.SetParent(transform, false);
@@ -124,12 +140,12 @@ namespace LastBlock.AI
             int days = _player.Telemetry != null ? _player.Telemetry.DaysSurvived : 1;
             AdaptiveThreatRating = Mathf.Clamp((wealth / 120f) * 0.55f + (days - 1) * 0.18f + (NoiseHeatLevel / 100f) * 0.45f, 0.15f, 2.5f);
 
-            // Ambient population maintenance
+            // Ambient population maintenance (calmer pacing for 25-minute survival cycle)
             _ambientRespawnTimer -= dt;
-            int targetAmbientCap = Mathf.Clamp(16 + days * 3, 16, 36);
+            int targetAmbientCap = Mathf.Clamp(12 + days * 2, 12, 26);
             if (_ambientRespawnTimer <= 0f)
             {
-                _ambientRespawnTimer = 22f;
+                _ambientRespawnTimer = 52f;
                 if (_activeZombies.Count < targetAmbientCap)
                 {
                     if (TryPickDistantRoadSpawn(out Vector2 pos))
@@ -138,19 +154,19 @@ namespace LastBlock.AI
             }
 
             // Adaptive Migrating Horde Timer (accelerates when player hoards lots of supplies or fires loud guns!)
-            _hordeTimer -= dt * Mathf.Lerp(0.75f, 1.85f, Mathf.Clamp01(AdaptiveThreatRating / 2f));
+            _hordeTimer -= dt * Mathf.Lerp(0.65f, 1.35f, Mathf.Clamp01(AdaptiveThreatRating / 2f));
             if (_hordeTimer <= 0f)
             {
                 TriggerMigratingHorde(days);
-                _hordeTimer = Mathf.Lerp(120f, 65f, Mathf.Clamp01(AdaptiveThreatRating / 2.2f));
+                _hordeTimer = Mathf.Lerp(270f, 150f, Mathf.Clamp01(AdaptiveThreatRating / 2.2f));
             }
         }
 
         public void TriggerMigratingHorde(int currentDay)
         {
-            if (_player == null || _activeZombies.Count >= 42) return;
+            if (_player == null || _activeZombies.Count >= 30) return;
 
-            int hordeSize = Mathf.Clamp(Mathf.RoundToInt(2 + AdaptiveThreatRating * 2.5f), 2, 7);
+            int hordeSize = Mathf.Clamp(Mathf.RoundToInt(2 + AdaptiveThreatRating * 1.8f), 2, 5);
             if (!TryPickDistantRoadSpawn(out Vector2 hordeOrigin)) return;
 
             int spawned = 0;
@@ -308,7 +324,7 @@ namespace LastBlock.AI
                 if (hasGuard) continue;
 
                 int area = b.Bounds.width * b.Bounds.height;
-                int desiredCount = area >= 64 ? 2 : 1;
+                int desiredCount = area >= 100 ? 2 : 1;
                 int placed = 0;
                 for (int attempt = 0; attempt < 24 && placed < desiredCount; attempt++)
                 {

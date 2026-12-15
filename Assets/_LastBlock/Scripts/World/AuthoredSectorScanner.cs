@@ -122,7 +122,9 @@ namespace LastBlock.World
                     Id = id,
                     NameUk = string.IsNullOrWhiteSpace(zone.BuildingNameUk) ? $"Споруда #{id}" : zone.BuildingNameUk,
                     LocationCategory = string.IsNullOrWhiteSpace(zone.LocationCategory) ? "Residential" : zone.LocationCategory,
-                    Bounds = zone.GetCombinedBounds()
+                    Bounds = zone.GetCombinedBounds(),
+                    // Starter cabin & public clinic/store start with lights ON; residential/warehouse/bunker start OFF for exploration & switches!
+                    LightsSwitchedOn = id == 0 || zone.LocationCategory == "Pharmacy" || zone.LocationCategory == "Store"
                 };
 
                 var roofCtrl = zone.gameObject.GetOrAddComponent<RoofCutawayController>();
@@ -176,19 +178,13 @@ namespace LastBlock.World
 
                     if (zone.SpawnInteriorLight)
                     {
-                        var lightGo = new GameObject($"InteriorCeilingLight2D_{rIdx}");
-                        lightGo.transform.SetParent(zone.transform, false);
-                        lightGo.transform.position = new Vector3(rect.center.x, rect.center.y, 0f);
-                        var l2d = lightGo.AddComponent<Light2D>();
-                        l2d.lightType = Light2D.LightType.Point;
-                        l2d.color = new Color(0.86f, 0.88f, 0.76f, 1f);
-                        l2d.pointLightOuterRadius = Mathf.Max(rect.width, rect.height) * 0.72f;
-                        l2d.pointLightInnerRadius = 1.5f;
-                        l2d.intensity = 0.65f;
-                        l2d.shadowsEnabled = true;
-                        l2d.shadowIntensity = 0.65f;
-                        b.InteriorLights.Add(l2d);
+                        SpawnBuildingCeilingLights(zone, b, rect, rIdx);
                     }
+                }
+
+                if (zone.SpawnInteriorLight)
+                {
+                    SpawnBuildingLightSwitches(zone, b, grid);
                 }
 
                 buildings.Add(b);
@@ -298,6 +294,7 @@ namespace LastBlock.World
                     }
                 }
 
+                cont.IsPortableCrate = cont.InferIsPortableCrate();
                 containers.Add(cont);
             }
 
@@ -633,6 +630,143 @@ namespace LastBlock.World
             { z.transform.position = new Vector3(54f, 9f, 0f); z.BuildingId = 8; z.BuildingNameUk = "Південний будинок"; z.LocationCategory = "Residential"; z.SizeTiles = new Vector2Int(12, 9); z.RoofStyle = RoofStyleType.Shingles; z.SpawnInteriorLight = true; }
             else if (objName.StartsWith("Building_9"))
             { z.transform.position = new Vector3(75f, 30f, 0f); z.BuildingId = 9; z.BuildingNameUk = "АЗС «НАФТА-7»"; z.LocationCategory = "Store"; z.SizeTiles = new Vector2Int(7, 6); z.RoofStyle = RoofStyleType.Metal; z.SpawnInteriorLight = true; }
+        }
+
+        private static void SpawnBuildingCeilingLights(BuildingZone zone, BuildingInstance b, RectInt rect, int rectIndex)
+        {
+            Color lampColor = b.LocationCategory switch
+            {
+                "Pharmacy" => new Color(0.82f, 0.94f, 0.96f, 1f),
+                "Store" => new Color(0.92f, 0.94f, 0.86f, 1f),
+                "Checkpoint" => new Color(0.84f, 0.90f, 0.82f, 1f),
+                "Warehouse" => new Color(0.96f, 0.84f, 0.62f, 1f),
+                _ => new Color(1.00f, 0.86f, 0.66f, 1f) // Warm residential/cabin tungsten
+            };
+
+            var lampPositions = new List<Vector2>();
+            if (rect.width >= 12 && rect.width >= rect.height)
+            {
+                lampPositions.Add(new Vector2(rect.xMin + rect.width * 0.30f, rect.center.y));
+                lampPositions.Add(new Vector2(rect.xMin + rect.width * 0.70f, rect.center.y));
+            }
+            else if (rect.height >= 10)
+            {
+                lampPositions.Add(new Vector2(rect.center.x, rect.yMin + rect.height * 0.30f));
+                lampPositions.Add(new Vector2(rect.center.x, rect.yMin + rect.height * 0.70f));
+            }
+            else
+            {
+                lampPositions.Add(rect.center);
+            }
+
+            float outerRadius = lampPositions.Count > 1
+                ? Mathf.Max(rect.width, rect.height) * 0.56f
+                : Mathf.Max(rect.width, rect.height) * 0.78f;
+            outerRadius = Mathf.Clamp(outerRadius, 4.8f, 11.5f);
+
+            for (int k = 0; k < lampPositions.Count; k++)
+            {
+                var lightGo = new GameObject($"InteriorCeilingLight2D_{rectIndex}_{k}");
+                lightGo.transform.SetParent(zone.transform, false);
+                lightGo.transform.position = new Vector3(lampPositions[k].x, lampPositions[k].y, 0f);
+                var l2d = lightGo.AddComponent<Light2D>();
+                l2d.lightType = Light2D.LightType.Point;
+                l2d.color = lampColor;
+                l2d.pointLightOuterRadius = outerRadius;
+                l2d.pointLightInnerRadius = 1.6f;
+                l2d.intensity = 0.88f;
+                l2d.shadowsEnabled = true;
+                l2d.shadowIntensity = 0.55f;
+
+                var halo = ContactShadowUtility.AttachLightHalo(
+                    lightGo.transform,
+                    Vector2.zero,
+                    outerRadius * 0.42f,
+                    new Color(lampColor.r, lampColor.g, lampColor.b, 0.16f));
+                if (halo != null) halo.enabled = b.LightsSwitchedOn;
+
+                b.InteriorLights.Add(l2d);
+            }
+        }
+
+        private static void SpawnBuildingLightSwitches(BuildingZone zone, BuildingInstance b, WorldGrid grid)
+        {
+            if (grid == null) return;
+
+            var switchPositions = new List<Vector2>();
+            var bounds = b.Bounds;
+            Vector2Int[] cardinals = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
+
+            // Place a light switch just inside each exterior door (up to 2 switches for large multi-door buildings)
+            for (int x = bounds.xMin; x < bounds.xMax; x++)
+            {
+                for (int y = bounds.yMin; y < bounds.yMax; y++)
+                {
+                    var cell = grid.GetCell(x, y);
+                    if (cell == null || cell.BuildingId != b.Id || cell.Portal == null || cell.Portal.IsWindow)
+                        continue;
+
+                    if (!IsExteriorZoneBoundaryCell(zone, x, y))
+                        continue;
+
+                    // Step 1 tile inward from the door, then nudge slightly toward the adjacent wall frame
+                    for (int d = 0; d < cardinals.Length; d++)
+                    {
+                        int ix = x + cardinals[d].x;
+                        int iy = y + cardinals[d].y;
+                        var inward = grid.GetCell(ix, iy);
+                        if (inward == null || inward.BuildingId != b.Id || inward.IsWall || inward.Portal != null)
+                            continue;
+
+                        Vector2 basePos = new Vector2(ix + 0.5f, iy + 0.5f);
+                        // Nudge gently toward adjacent wall so the switch visually sits beside the doorframe
+                        Vector2 perp = new Vector2(-cardinals[d].y, cardinals[d].x);
+                        Vector2 wallOffset = Vector2.zero;
+                        var sideA = grid.GetCell(x + (int)perp.x, y + (int)perp.y);
+                        var sideB = grid.GetCell(x - (int)perp.x, y - (int)perp.y);
+                        if (sideA != null && sideA.IsWall) wallOffset = perp * 0.34f - (Vector2)cardinals[d] * 0.24f;
+                        else if (sideB != null && sideB.IsWall) wallOffset = -perp * 0.34f - (Vector2)cardinals[d] * 0.24f;
+
+                        Vector2 candPos = basePos + wallOffset;
+                        bool tooClose = false;
+                        for (int s = 0; s < switchPositions.Count; s++)
+                        {
+                            if (Vector2.Distance(switchPositions[s], candPos) < 4.5f)
+                            {
+                                tooClose = true;
+                                break;
+                            }
+                        }
+                        if (!tooClose)
+                            switchPositions.Add(candPos);
+                        break;
+                    }
+                }
+            }
+
+            // Fallback: if no exterior door was detected, place one switch on the first clear indoor tile
+            if (switchPositions.Count == 0)
+            {
+                for (int x = bounds.xMin + 1; x < bounds.xMax - 1 && switchPositions.Count == 0; x++)
+                {
+                    for (int y = bounds.yMin + 1; y < bounds.yMax - 1 && switchPositions.Count == 0; y++)
+                    {
+                        var cell = grid.GetCell(x, y);
+                        if (cell != null && cell.BuildingId == b.Id && !cell.IsWall && cell.Portal == null)
+                            switchPositions.Add(new Vector2(x + 0.5f, y + 0.5f));
+                    }
+                }
+            }
+
+            for (int i = 0; i < Mathf.Min(2, switchPositions.Count); i++)
+            {
+                var swGo = new GameObject($"LightSwitch_{b.Id}_{i}");
+                swGo.transform.SetParent(zone.transform, false);
+                swGo.transform.position = new Vector3(switchPositions[i].x, switchPositions[i].y, 0f);
+                var sw = swGo.AddComponent<LightSwitchInteractable>();
+                sw.Initialize(b.Id, b.NameUk, b.LightsSwitchedOn);
+                b.LightSwitches.Add(sw);
+            }
         }
 
         private static bool IsExteriorZoneBoundaryCell(BuildingZone zone, int x, int y)
