@@ -116,6 +116,9 @@ namespace LastBlock.Core
                 case "Entities/corpse_sprinter": return 36.0f;
                 case "Entities/corpse_hazmat": return 35.0f;
 
+                case "World/prop_light_switch_on": return 78.0f;
+                case "World/prop_light_switch_off": return 78.0f;
+
                 default: return isHiResEntity ? 42f : GameConstants.PixelsPerUnit;
             }
         }

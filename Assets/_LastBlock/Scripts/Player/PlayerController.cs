@@ -1282,6 +1282,26 @@ namespace LastBlock.Player
                 return true;
             }
 
+            // 1b. Wall-mounted light switches: reachable from inside the room even when mounted flush against a wall collider
+            if (target is LightSwitchInteractable lightSwitch)
+            {
+                if (dist > 1.75f) return false;
+                Vector2 probeEnd = Vector2.Lerp(origin, targetPos, 0.80f);
+                RaycastHit2D swWallHit = Physics2D.Linecast(origin, probeEnd, 1 << GameConstants.LayerObstacles);
+                if (swWallHit.collider != null && swWallHit.collider.gameObject != target.gameObject)
+                    return false;
+                if (WorldGrid != null)
+                {
+                    Vector2Int sc = WorldGrid.WorldToCell(origin);
+                    var pCell = WorldGrid.GetCell(sc.x, sc.y);
+                    bool inSameBuilding = pCell != null && pCell.BuildingId == lightSwitch.BuildingId;
+                    bool inOpenDoor = pCell?.Portal != null && !pCell.Portal.IsWindow && pCell.Portal.CanPlayerPassThrough;
+                    if (!inSameBuilding && !inOpenDoor)
+                        return false;
+                }
+                return true;
+            }
+
             // 2. Containers, Stations, Beds & Ground Loot: block any solid wall or closed door collider between player and object!
             RaycastHit2D wallHit = Physics2D.Linecast(origin, targetPos, 1 << GameConstants.LayerObstacles);
             if (wallHit.collider != null && wallHit.collider.gameObject != target.gameObject)

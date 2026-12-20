@@ -693,11 +693,11 @@ namespace LastBlock.World
         {
             if (grid == null) return;
 
-            var switchPositions = new List<Vector2>();
+            var switchPlacements = new List<(Vector2 pos, float rotZ)>();
             var bounds = b.Bounds;
             Vector2Int[] cardinals = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
 
-            // Place a light switch just inside each exterior door (up to 2 switches for large multi-door buildings)
+            // Place a compact wall-mounted light switch flush on the interior wall beside each exterior door (up to 2 switches)
             for (int x = bounds.xMin; x < bounds.xMax; x++)
             {
                 for (int y = bounds.yMin; y < bounds.yMax; y++)
@@ -709,60 +709,75 @@ namespace LastBlock.World
                     if (!IsExteriorZoneBoundaryCell(zone, x, y))
                         continue;
 
-                    // Step 1 tile inward from the door, then nudge slightly toward the adjacent wall frame
+                    // Find the inward direction from the exterior door into the room
                     for (int d = 0; d < cardinals.Length; d++)
                     {
-                        int ix = x + cardinals[d].x;
-                        int iy = y + cardinals[d].y;
+                        Vector2Int inwardDir = cardinals[d];
+                        int ix = x + inwardDir.x;
+                        int iy = y + inwardDir.y;
                         var inward = grid.GetCell(ix, iy);
                         if (inward == null || inward.BuildingId != b.Id || inward.IsWall || inward.Portal != null)
                             continue;
 
-                        Vector2 basePos = new Vector2(ix + 0.5f, iy + 0.5f);
-                        // Nudge gently toward adjacent wall so the switch visually sits beside the doorframe
-                        Vector2 perp = new Vector2(-cardinals[d].y, cardinals[d].x);
-                        Vector2 wallOffset = Vector2.zero;
+                        // Mount flush on the interior face of the wall tile directly beside the doorframe
+                        Vector2 perp = new Vector2(-inwardDir.y, inwardDir.x);
                         var sideA = grid.GetCell(x + (int)perp.x, y + (int)perp.y);
                         var sideB = grid.GetCell(x - (int)perp.x, y - (int)perp.y);
-                        if (sideA != null && sideA.IsWall) wallOffset = perp * 0.34f - (Vector2)cardinals[d] * 0.24f;
-                        else if (sideB != null && sideB.IsWall) wallOffset = -perp * 0.34f - (Vector2)cardinals[d] * 0.24f;
 
-                        Vector2 candPos = basePos + wallOffset;
-                        bool tooClose = false;
-                        for (int s = 0; s < switchPositions.Count; s++)
+                        Vector2 candPos;
+                        float rotZ = Mathf.Atan2(inwardDir.y, inwardDir.x) * Mathf.Rad2Deg + 90f;
+                        if (sideA != null && sideA.IsWall)
                         {
-                            if (Vector2.Distance(switchPositions[s], candPos) < 4.5f)
+                            Vector2 wallCenter = new Vector2(x + perp.x + 0.5f, y + perp.y + 0.5f);
+                            candPos = wallCenter + (Vector2)inwardDir * 0.56f - perp * 0.14f;
+                        }
+                        else if (sideB != null && sideB.IsWall)
+                        {
+                            Vector2 wallCenter = new Vector2(x - perp.x + 0.5f, y - perp.y + 0.5f);
+                            candPos = wallCenter + (Vector2)inwardDir * 0.56f + perp * 0.14f;
+                        }
+                        else
+                        {
+                            // Fallback if no adjacent wall tile: mount on the inward edge of the door tile
+                            candPos = new Vector2(x + 0.5f, y + 0.5f) + (Vector2)inwardDir * 0.56f;
+                        }
+
+                        bool tooClose = false;
+                        for (int s = 0; s < switchPlacements.Count; s++)
+                        {
+                            if (Vector2.Distance(switchPlacements[s].pos, candPos) < 4.5f)
                             {
                                 tooClose = true;
                                 break;
                             }
                         }
                         if (!tooClose)
-                            switchPositions.Add(candPos);
+                            switchPlacements.Add((candPos, rotZ));
                         break;
                     }
                 }
             }
 
-            // Fallback: if no exterior door was detected, place one switch on the first clear indoor tile
-            if (switchPositions.Count == 0)
+            // Fallback: if no exterior door was detected, place one switch on an interior wall edge
+            if (switchPlacements.Count == 0)
             {
-                for (int x = bounds.xMin + 1; x < bounds.xMax - 1 && switchPositions.Count == 0; x++)
+                for (int x = bounds.xMin + 1; x < bounds.xMax - 1 && switchPlacements.Count == 0; x++)
                 {
-                    for (int y = bounds.yMin + 1; y < bounds.yMax - 1 && switchPositions.Count == 0; y++)
+                    for (int y = bounds.yMin + 1; y < bounds.yMax - 1 && switchPlacements.Count == 0; y++)
                     {
                         var cell = grid.GetCell(x, y);
                         if (cell != null && cell.BuildingId == b.Id && !cell.IsWall && cell.Portal == null)
-                            switchPositions.Add(new Vector2(x + 0.5f, y + 0.5f));
+                            switchPlacements.Add((new Vector2(x + 0.5f, y + 0.94f), 0f));
                     }
                 }
             }
 
-            for (int i = 0; i < Mathf.Min(2, switchPositions.Count); i++)
+            for (int i = 0; i < Mathf.Min(2, switchPlacements.Count); i++)
             {
                 var swGo = new GameObject($"LightSwitch_{b.Id}_{i}");
                 swGo.transform.SetParent(zone.transform, false);
-                swGo.transform.position = new Vector3(switchPositions[i].x, switchPositions[i].y, 0f);
+                swGo.transform.position = new Vector3(switchPlacements[i].pos.x, switchPlacements[i].pos.y, 0f);
+                swGo.transform.rotation = Quaternion.Euler(0f, 0f, switchPlacements[i].rotZ);
                 var sw = swGo.AddComponent<LightSwitchInteractable>();
                 sw.Initialize(b.Id, b.NameUk, b.LightsSwitchedOn);
                 b.LightSwitches.Add(sw);

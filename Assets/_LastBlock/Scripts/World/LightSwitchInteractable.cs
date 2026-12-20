@@ -34,7 +34,7 @@ namespace LastBlock.World
             var col = GetComponent<CircleCollider2D>();
             if (col == null) col = gameObject.AddComponent<CircleCollider2D>();
             col.isTrigger = true;
-            col.radius = 0.48f;
+            col.radius = 0.62f;
 
             var existingLed = transform.Find("SwitchLedLight");
             GameObject ledGo = existingLed != null ? existingLed.gameObject : new GameObject("SwitchLedLight");
@@ -43,8 +43,8 @@ namespace LastBlock.World
             _ledLight = ledGo.GetComponent<Light2D>();
             if (_ledLight == null) _ledLight = ledGo.AddComponent<Light2D>();
             _ledLight.lightType = Light2D.LightType.Point;
-            _ledLight.pointLightInnerRadius = 0.08f;
-            _ledLight.pointLightOuterRadius = 0.72f;
+            _ledLight.pointLightInnerRadius = 0.04f;
+            _ledLight.pointLightOuterRadius = 0.42f;
             _ledLight.shadowsEnabled = false;
 
             bool powered = IsBuildingPowered();

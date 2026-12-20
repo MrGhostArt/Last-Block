@@ -91,9 +91,25 @@ namespace LastBlock.UI
         private Texture2D _texParchmentBg;
         private Texture2D _texMedPouchBg;
         private Texture2D _texCrateBg;
+        private Texture2D _texBackpackClosed;
+        private Texture2D _texBackpackOpen;
+        private Texture2D _texMedBadgeEcg;
         private Texture2D _minimapTex;
         private float _minimapRefreshTimer;
         private bool _showMainMenuControls;
+
+        // Backpack opening animation & PZ-style medical RMB context menu
+        private ActiveModalWindow _lastTrackedModal = ActiveModalWindow.MainMenu;
+        private float _backpackOpenAnim = 1f;
+        private bool _medContextOpen;
+        private Vector2 _medContextPos;
+        private BodyZone _medContextZone = BodyZone.Torso;
+
+        private struct MedContextAction
+        {
+            public string Label;
+            public Action Execute;
+        }
 
         // Procedural anatomical body silhouette (200x350) for Medical Modal
         private const int BodyTexW = 200;
@@ -221,6 +237,24 @@ namespace LastBlock.UI
             {
                 _minimapRefreshTimer = 0.45f;
                 RefreshMinimapTexture(gm.City.GridData, player.transform.position);
+            }
+
+            if (_lastTrackedModal != CurrentModal)
+            {
+                if (CurrentModal == ActiveModalWindow.InventoryAndCraft)
+                {
+                    _backpackOpenAnim = 0f;
+                }
+                if (CurrentModal != ActiveModalWindow.AnatomicalMedicine)
+                {
+                    _medContextOpen = false;
+                }
+                _lastTrackedModal = CurrentModal;
+            }
+
+            if (CurrentModal == ActiveModalWindow.InventoryAndCraft && _backpackOpenAnim < 1f)
+            {
+                _backpackOpenAnim = Mathf.MoveTowards(_backpackOpenAnim, 1f, udt / 0.38f);
             }
         }
 
@@ -785,82 +819,113 @@ namespace LastBlock.UI
         private void DrawInventoryAndCraftingModal(float refW, float refH, PlayerController player)
         {
             // Subtle backdrop dim so the open rucksack pops cleanly over the world
-            DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.02f, 0.025f, 0.02f, 0.56f));
+            DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.02f, 0.025f, 0.02f, 0.58f));
 
-            float totalW = 1160f;
-            float totalH = 740f;
+            if (_texBackpackClosed == null)
+                _texBackpackClosed = Resources.Load<Texture2D>("Sprites/UI/backpack_closed");
+            if (_texBackpackOpen == null)
+                _texBackpackOpen = Resources.Load<Texture2D>("Sprites/UI/backpack_open_frame");
+
+            float packArtW = 740f;
+            float packArtH = 940f;
+            float rightW = 540f;
+            float rightH = 740f;
+            float totalW = packArtW + 18f + rightW;
             float startX = (refW - totalW) * 0.5f;
-            float startY = Mathf.Max(20f, (refH - totalH) * 0.5f);
+            float packArtY = Mathf.Max(14f, (refH - packArtH) * 0.5f);
+            Rect packArtRect = new Rect(startX, packArtY, packArtW, packArtH);
 
             var inv = player.Inventory;
+            float anim = Mathf.Clamp01(_backpackOpenAnim);
 
-            // --- LEFT SIDE: OPEN TACTICAL SURVIVAL BACKPACK ---
-            Rect packOuter = new Rect(startX, startY + 26f, 594f, totalH - 26f);
+            // Smooth backpack opening animation: closed rucksack unbuckles & opens into open cavity
+            if (anim < 1f && _texBackpackClosed != null && _texBackpackOpen != null)
+            {
+                float closedPhase = Mathf.Clamp01(anim / 0.48f);
+                float openFade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((anim - 0.30f) / 0.35f));
+                float closedScale = Mathf.Lerp(0.84f, 1.03f, Mathf.SmoothStep(0f, 1f, closedPhase));
+                float liftY = Mathf.Lerp(26f, -6f, Mathf.SmoothStep(0f, 1f, closedPhase));
 
-            // Side canvas carry handle & compression straps protruding slightly from bag body
-            DrawSolidRect(new Rect(packOuter.x + 218f, startY + 4f, 158f, 24f), new Color(0.14f, 0.16f, 0.11f, 0.98f));
-            DrawRectOutline(new Rect(packOuter.x + 218f, startY + 4f, 158f, 24f), new Color(0.36f, 0.40f, 0.28f, 0.95f), 2f);
-            DrawSolidRect(new Rect(packOuter.x + 240f, startY + 12f, 114f, 12f), new Color(0.02f, 0.025f, 0.02f, 0.90f));
-            // Left & right side compression straps
-            GUI.DrawTexture(new Rect(packOuter.x - 10f, packOuter.y + 120f, 12f, 44f), _texLeatherStrap);
-            GUI.DrawTexture(new Rect(packOuter.x - 10f, packOuter.y + 320f, 12f, 44f), _texLeatherStrap);
-            GUI.DrawTexture(new Rect(packOuter.xMax - 2f, packOuter.y + 120f, 12f, 44f), _texLeatherStrap);
-            GUI.DrawTexture(new Rect(packOuter.xMax - 2f, packOuter.y + 320f, 12f, 44f), _texLeatherStrap);
+                if (openFade > 0.01f)
+                {
+                    Color prev = GUI.color;
+                    GUI.color = new Color(1f, 1f, 1f, openFade);
+                    GUI.DrawTexture(packArtRect, _texBackpackOpen, ScaleMode.StretchToFill);
+                    GUI.color = prev;
+                }
 
-            // Main Olive-Drab Canvas Rucksack Body
-            GUI.DrawTexture(packOuter, _texCanvasBg);
-            DrawRectOutline(packOuter, new Color(0.08f, 0.10f, 0.06f, 1f), 2.5f);
-            DrawStitchedBorder(new Rect(packOuter.x + 6f, packOuter.y + 6f, packOuter.width - 12f, packOuter.height - 12f), new Color(0.68f, 0.62f, 0.42f, 0.42f));
+                float closedAlpha = 1f - openFade;
+                if (closedAlpha > 0.01f)
+                {
+                    float cw = packArtW * closedScale;
+                    float ch = packArtH * closedScale;
+                    Rect closedRect = new Rect(
+                        packArtRect.x + (packArtW - cw) * 0.5f,
+                        packArtRect.y + (packArtH - ch) * 0.5f + liftY,
+                        cw, ch);
+                    Color prev = GUI.color;
+                    GUI.color = new Color(1f, 1f, 1f, closedAlpha);
+                    GUI.DrawTexture(closedRect, _texBackpackClosed, ScaleMode.StretchToFill);
+                    GUI.color = prev;
+                }
 
-            // Top Folded-Back Backpack Flap with Two Leather Straps & Brass Buckles
-            Rect flapRect = new Rect(packOuter.x - 4f, packOuter.y - 6f, packOuter.width + 8f, 62f);
-            GUI.DrawTexture(flapRect, _texCanvasFlap);
-            DrawSolidRect(new Rect(flapRect.x, flapRect.yMax, flapRect.width, 6f), new Color(0f, 0f, 0f, 0.42f));
-            DrawRectOutline(flapRect, new Color(0.42f, 0.46f, 0.33f, 0.95f), 1.5f);
-            DrawStitchedBorder(new Rect(flapRect.x + 5f, flapRect.y + 5f, flapRect.width - 10f, flapRect.height - 10f), new Color(0.75f, 0.68f, 0.46f, 0.45f));
+                if (anim < 0.45f)
+                    return;
+            }
+            else if (_texBackpackOpen != null)
+            {
+                GUI.DrawTexture(packArtRect, _texBackpackOpen, ScaleMode.StretchToFill);
+            }
+            else
+            {
+                GUI.DrawTexture(packArtRect, _texCanvasBg);
+                DrawRectOutline(packArtRect, new Color(0.08f, 0.10f, 0.06f, 1f), 2.5f);
+            }
 
-            // Two signature buckled leather closure straps hanging over the open flap
-            DrawBuckleStrap(new Rect(flapRect.x + 42f, flapRect.y - 2f, 22f, 70f));
-            DrawBuckleStrap(new Rect(flapRect.xMax - 154f, flapRect.y - 2f, 22f, 70f));
+            float contentAlpha = anim < 1f ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((anim - 0.45f) / 0.55f)) : 1f;
+            Color savedGuiColor = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, contentAlpha);
 
-            // Stitched Velcro Name Patch centered on the flap
-            Rect patchRect = new Rect(flapRect.x + 86f, flapRect.y + 12f, 344f, 36f);
-            DrawSolidRect(patchRect, new Color(0.11f, 0.13f, 0.09f, 0.94f));
-            DrawRectOutline(patchRect, new Color(0.56f, 0.50f, 0.34f, 0.9f), 1f);
+            // Stitched Velcro Name Patch & Close button on the rolled-up top flap
+            Rect flapHeader = new Rect(packArtRect.x + 134f, packArtRect.y + 92f, 472f, 42f);
+            DrawSolidRect(new Rect(flapHeader.x, flapHeader.y + 3f, 368f, 36f), new Color(0.10f, 0.12f, 0.08f, 0.92f));
+            DrawRectOutline(new Rect(flapHeader.x, flapHeader.y + 3f, 368f, 36f), new Color(0.56f, 0.50f, 0.34f, 0.9f), 1f);
             string bagTitle = inv.HasBackpackEquipped
-                ? "ВІДКРИТИЙ РЮКЗАК РД-54 (24 СЛОТИ)"
-                : "ПОХІДНА СУМКА ВЦІЛІЛОГО (16 СЛОТІВ)";
-            GUI.Label(new Rect(patchRect.x + 12f, patchRect.y, patchRect.width - 24f, patchRect.height), bagTitle, _headerCenteredStyle);
+                ? "РЮКЗАК РД-54 (24 СЛОТИ)"
+                : "ПОХІДНИЙ РЮКЗАК (16 СЛОТІВ)";
+            GUI.Label(new Rect(flapHeader.x + 10f, flapHeader.y + 3f, 348f, 36f), bagTitle, _headerCenteredStyle);
 
-            if (GUI.Button(new Rect(flapRect.xMax - 110f, flapRect.y + 14f, 92f, 32f), "Закрити", _buttonStyle))
+            if (GUI.Button(new Rect(flapHeader.xMax - 94f, flapHeader.y + 5f, 94f, 32f), "Закрити", _buttonStyle))
             {
                 player.OpenWorldContainer = null;
                 CurrentModal = ActiveModalWindow.None;
                 AudioManager.Instance?.PlayUi();
             }
 
-            float innerX = packOuter.x + 20f;
-            float curY = packOuter.y + 66f;
-            float innerW = packOuter.width - 40f;
+            // Open backpack recessed interior cavity (fits cleanly inside the stitched canvas opening)
+            float innerX = packArtRect.x + 134f;
+            float innerW = 472f;
+            float curY = packArtRect.y + 224f;
+            float cavityBottom = packArtRect.y + 826f;
 
             // Military Stencil Load / Weight Tag
             Color wCol = inv.IsOverencumbered ? GameConstants.MoodleRed : inv.EncumbranceRatio > 0.8f ? GameConstants.MoodleYellow : GameConstants.ColorOlive;
-            DrawBar(new Rect(innerX, curY, innerW, 24f),
-                $"НАВАНТАЖЕННЯ РЮКЗАКА: {inv.CurrentWeightKg:F2} / {inv.MaxWeightKg:F1} кг  •  {(inv.IsOverencumbered ? "ПЕРЕВАНТАЖЕННЯ!" : "В межах норми")}",
+            DrawBar(new Rect(innerX, curY, innerW, 22f),
+                $"ВАГА: {inv.CurrentWeightKg:F2} / {inv.MaxWeightKg:F1} кг • {(inv.IsOverencumbered ? "ПЕРЕВАНТАЖЕННЯ!" : "В нормі")}",
                 Mathf.Clamp01(inv.CurrentWeightKg / inv.MaxWeightKg), wCol);
-            curY += 32f;
+            curY += 28f;
 
             // --- COMPARTMENT 1: TOP ZIPPER QUICK-ACCESS POUCH (SLOTS 1..6) ---
-            DrawZipperStrip(new Rect(innerX, curY, innerW, 10f));
-            curY += 12f;
-            GUI.Label(new Rect(innerX + 2f, curY, innerW, 18f), "ШВИДКА КИШЕНЯ НА БЛИСКАВЦІ (ПОЯС [1–6])", _smallLabelStyle);
-            curY += 18f;
+            DrawZipperStrip(new Rect(innerX, curY, innerW, 8f));
+            curY += 10f;
+            GUI.Label(new Rect(innerX + 2f, curY, innerW, 16f), "ШВИДКА КИШЕНЯ НА БЛИСКАВЦІ (ПОЯС [1–6])", _smallLabelStyle);
+            curY += 17f;
 
             int cols = 6;
-            float slotSize = 84f;
-            float gap = 10f;
+            float slotSize = 72f;
+            float gap = 8f;
 
-            Rect quickPocketBg = new Rect(innerX - 6f, curY - 4f, innerW + 12f, slotSize + 10f);
+            Rect quickPocketBg = new Rect(innerX - 4f, curY - 3f, innerW + 8f, slotSize + 6f);
             DrawSolidRect(quickPocketBg, new Color(0.08f, 0.095f, 0.068f, 0.72f));
             DrawRectOutline(quickPocketBg, new Color(0.42f, 0.46f, 0.32f, 0.7f), 1f);
 
@@ -869,22 +934,22 @@ namespace LastBlock.UI
                 Rect sr = new Rect(innerX + c * (slotSize + gap), curY, slotSize, slotSize);
                 DrawBackpackSlot(sr, inv, player, c, isQuickSlot: true);
             }
-            curY += slotSize + 16f;
+            curY += slotSize + 12f;
 
             // --- COMPARTMENT 2: MAIN RUCKSACK CAVITY (SLOTS 7..16) + EXPANDED RD-54 LOWER POUCH (SLOTS 17..24) ---
             string rmbHint = player.OpenWorldContainer != null
-                ? "ПКМ — ПОКЛАСТИ У КОНТЕЙНЕР, SHIFT+ПКМ — ВЕСЬ СТЕК"
+                ? "ПКМ — У КОНТЕЙНЕР, SHIFT+ПКМ — СТЕК"
                 : "ПКМ — ВИКОРИСТАТИ";
-            GUI.Label(new Rect(innerX + 2f, curY, innerW, 18f),
+            GUI.Label(new Rect(innerX + 2f, curY, innerW, 16f),
                 inv.HasBackpackEquipped
                     ? $"ОСНОВНИЙ ВІДСІК РЮКЗАКА ({rmbHint})"
-                    : $"ОСНОВНИЙ ВІДСІК СУМКИ ({rmbHint})",
+                    : $"ОСНОВНИЙ ВІДСІК ({rmbHint})",
                 _smallLabelStyle);
-            curY += 18f;
+            curY += 17f;
 
-            float mainRowsH = 3 * slotSize + 2 * gap + 12f;
-            Rect mainCavityBg = new Rect(innerX - 6f, curY - 4f, innerW + 12f, mainRowsH);
-            DrawSolidRect(mainCavityBg, new Color(0.075f, 0.090f, 0.066f, 0.80f));
+            float mainRowsH = 3 * slotSize + 2 * gap + 8f;
+            Rect mainCavityBg = new Rect(innerX - 4f, curY - 3f, innerW + 8f, mainRowsH);
+            DrawSolidRect(mainCavityBg, new Color(0.075f, 0.090f, 0.066f, 0.78f));
             DrawStitchedBorder(mainCavityBg, new Color(0.54f, 0.50f, 0.36f, 0.45f));
 
             // Always show 24 total grid positions (slots 6..23): slots 16..23 appear as locked expansion pouch until RD-54 backpack is equipped!
@@ -909,16 +974,16 @@ namespace LastBlock.UI
 
             if (!inv.HasBackpackEquipped)
             {
-                Rect lockBanner = new Rect(innerX + 184f, curY + 2 * (slotSize + gap) + 24f, 354f, 32f);
+                Rect lockBanner = new Rect(innerX + 158f, curY + 2 * (slotSize + gap) + 20f, 310f, 30f);
                 DrawSolidRect(lockBanner, new Color(0.14f, 0.12f, 0.08f, 0.94f));
                 DrawRectOutline(lockBanner, new Color(0.75f, 0.58f, 0.24f, 0.85f), 1f);
-                GUI.Label(lockBanner, "Знайдіть Штурмовий рюкзак РД (+8 слотів, +12 кг)", _smallCenteredStyle);
+                GUI.Label(lockBanner, "Знайдіть Рюкзак РД (+8 слотів, +12 кг)", _smallCenteredStyle);
             }
 
-            curY += mainRowsH + 10f;
+            curY += mainRowsH + 8f;
 
             // --- BOTTOM ATTACHED UTILITY POCKET: SELECTED ITEM INSPECTOR ---
-            Rect inspRect = new Rect(innerX - 6f, curY, innerW + 12f, packOuter.yMax - curY - 14f);
+            Rect inspRect = new Rect(innerX - 4f, curY, innerW + 8f, Mathf.Max(136f, cavityBottom - curY));
             GUI.DrawTexture(inspRect, _texCanvasFlap);
             DrawRectOutline(inspRect, new Color(0.45f, 0.48f, 0.34f, 0.9f), 1.5f);
             DrawStitchedBorder(new Rect(inspRect.x + 3f, inspRect.y + 3f, inspRect.width - 6f, inspRect.height - 6f), new Color(0.72f, 0.66f, 0.44f, 0.35f));
@@ -926,40 +991,42 @@ namespace LastBlock.UI
             var selItem = (_selectedInvSlot >= 0 && _selectedInvSlot < inv.Slots.Count) ? inv.Slots[_selectedInvSlot] : null;
             if (selItem?.Definition != null)
             {
-                Rect iconBox = new Rect(inspRect.x + 12f, inspRect.y + 12f, 68f, 68f);
+                Rect iconBox = new Rect(inspRect.x + 10f, inspRect.y + 10f, 60f, 60f);
                 GUI.DrawTexture(iconBox, _texPocketRecess);
-                DrawSpriteGui(new Rect(iconBox.x + 8f, iconBox.y + 8f, 52f, 52f), selItem.Definition.GetIcon());
+                DrawSpriteGui(new Rect(iconBox.x + 6f, iconBox.y + 6f, 48f, 48f), selItem.Definition.GetIcon());
 
-                GUI.Label(new Rect(inspRect.x + 90f, inspRect.y + 10f, inspRect.width - 104f, 22f),
-                    $"{selItem.Definition.NameUk}  •  {selItem.TotalWeightKg:F2} кг  (x{selItem.Quantity})", _headerLabelStyle);
+                GUI.Label(new Rect(inspRect.x + 78f, inspRect.y + 8f, inspRect.width - 88f, 22f),
+                    $"{selItem.Definition.NameUk}  •  {selItem.TotalWeightKg:F2} кг (x{selItem.Quantity})", _headerLabelStyle);
                 string extra = selItem.Definition.IsPerishable && selItem.FreshnessHoursRemaining > 0
-                    ? $"  |  Свіжість: {selItem.FreshnessHoursRemaining:F1} год"
-                    : selItem.Definition.HasDurability ? $"  |  Міцність: {selItem.Durability:F0}/{selItem.Definition.MaxDurability:F0}" : "";
-                GUI.Label(new Rect(inspRect.x + 90f, inspRect.y + 34f, inspRect.width - 104f, 62f),
+                    ? $" | Свіж.: {selItem.FreshnessHoursRemaining:F1}г"
+                    : selItem.Definition.HasDurability ? $" | Міцн.: {selItem.Durability:F0}/{selItem.Definition.MaxDurability:F0}" : "";
+                GUI.Label(new Rect(inspRect.x + 78f, inspRect.y + 30f, inspRect.width - 88f, 58f),
                     selItem.Definition.DescriptionUk + extra, _smallWrapStyle);
 
-                float btnY = inspRect.yMax - 42f;
+                float btnY = inspRect.yMax - 38f;
+                float btnGap = 6f;
+                float btnW = (inspRect.width - 20f - btnGap * 2f) / 3f;
                 if (player.OpenWorldContainer != null)
                 {
-                    if (GUI.Button(new Rect(inspRect.x + 12f, btnY, 174f, 32f), "Покласти (x1)", _buttonStyle))
+                    if (GUI.Button(new Rect(inspRect.x + 10f, btnY, btnW, 30f), "Покласти (x1)", _buttonStyle))
                     {
                         player.TransferInventorySlotToOpenContainer(_selectedInvSlot, 1);
                     }
                     if (selItem.Quantity > 1)
                     {
-                        if (GUI.Button(new Rect(inspRect.x + 194f, btnY, 186f, 32f), $"Покласти все (x{selItem.Quantity})", _buttonStyle))
+                        if (GUI.Button(new Rect(inspRect.x + 10f + btnW + btnGap, btnY, btnW, 30f), $"Все (x{selItem.Quantity})", _buttonStyle))
                         {
                             player.TransferInventorySlotToOpenContainer(_selectedInvSlot, selItem.Quantity);
                         }
                     }
                     else
                     {
-                        if (GUI.Button(new Rect(inspRect.x + 194f, btnY, 186f, 32f), "Використати / Взяти", _buttonStyle))
+                        if (GUI.Button(new Rect(inspRect.x + 10f + btnW + btnGap, btnY, btnW, 30f), "Використати", _buttonStyle))
                         {
                             UseSelectedSlot(player, _selectedInvSlot);
                         }
                     }
-                    if (GUI.Button(new Rect(inspRect.x + 388f, btnY, 166f, 32f), "Викинути (x1)", _buttonStyle))
+                    if (GUI.Button(new Rect(inspRect.x + 10f + (btnW + btnGap) * 2f, btnY, btnW, 30f), "Викинути (x1)", _buttonStyle))
                     {
                         player.DropInventorySlotToGround(_selectedInvSlot, 1);
                         AudioManager.Instance?.PlayUi();
@@ -967,17 +1034,17 @@ namespace LastBlock.UI
                 }
                 else
                 {
-                    if (GUI.Button(new Rect(inspRect.x + 12f, btnY, 174f, 32f), "Використати / Взяти", _buttonStyle))
+                    if (GUI.Button(new Rect(inspRect.x + 10f, btnY, btnW, 30f), "Використати", _buttonStyle))
                     {
                         UseSelectedSlot(player, _selectedInvSlot);
                     }
-                    if (GUI.Button(new Rect(inspRect.x + 194f, btnY, 186f, 32f), $"На пояс [Слот {inv.ActiveHotbarIndex + 1}]", _buttonStyle))
+                    if (GUI.Button(new Rect(inspRect.x + 10f + btnW + btnGap, btnY, btnW, 30f), $"На пояс [{inv.ActiveHotbarIndex + 1}]", _buttonStyle))
                     {
                         inv.SwapSlots(_selectedInvSlot, inv.ActiveHotbarIndex);
                         _selectedInvSlot = inv.ActiveHotbarIndex;
                         AudioManager.Instance?.PlayUi();
                     }
-                    if (GUI.Button(new Rect(inspRect.x + 388f, btnY, 166f, 32f), "Викинути (x1)", _buttonStyle))
+                    if (GUI.Button(new Rect(inspRect.x + 10f + (btnW + btnGap) * 2f, btnY, btnW, 30f), "Викинути (x1)", _buttonStyle))
                     {
                         player.DropInventorySlotToGround(_selectedInvSlot, 1);
                         AudioManager.Instance?.PlayUi();
@@ -987,14 +1054,15 @@ namespace LastBlock.UI
             else
             {
                 string emptyHint = player.OpenWorldContainer != null
-                    ? "Оберіть предмет у рюкзаку, щоб покласти його у відкритий контейнер.\nПКМ — покласти x1  |  Shift + ПКМ — покласти весь стек."
-                    : "Оберіть комірку в рюкзаку для огляду предмета.\nПКМ по предмету — швидке використання або споживання.";
-                GUI.Label(new Rect(inspRect.x + 16f, inspRect.y + 18f, inspRect.width - 32f, 60f), emptyHint, _bodyLabelStyle);
+                    ? "Оберіть предмет у рюкзаку, щоб покласти у контейнер.\nПКМ — x1 | Shift + ПКМ — весь стек."
+                    : "Оберіть комірку для огляду предмета.\nПКМ по предмету — швидке використання.";
+                GUI.Label(new Rect(inspRect.x + 14f, inspRect.y + 18f, inspRect.width - 28f, 60f), emptyHint, _bodyLabelStyle);
             }
 
             // --- RIGHT SIDE: OPEN CRATE / LOOT COMPARTMENT OR FIELD WORKSHOP MAT ---
-            float rightX = packOuter.xMax + 20f;
-            Rect rightRect = new Rect(rightX, startY + 26f, totalW - packOuter.width - 20f, totalH - 26f);
+            float rightX = packArtRect.xMax + 18f;
+            float rightY = Mathf.Max(20f, (refH - rightH) * 0.5f);
+            Rect rightRect = new Rect(rightX, rightY, rightW, rightH);
 
             if (player.OpenWorldContainer != null)
             {
@@ -1010,6 +1078,8 @@ namespace LastBlock.UI
                 DrawStitchedBorder(new Rect(rightRect.x + 5f, rightRect.y + 5f, rightRect.width - 10f, rightRect.height - 10f), new Color(0.55f, 0.62f, 0.46f, 0.32f));
                 DrawCraftingPanel(rightRect, player);
             }
+
+            GUI.color = savedGuiColor;
         }
 
         private void DrawBackpackSlot(Rect sr, InventorySystem inv, PlayerController player, int slotIdx, bool isQuickSlot)
@@ -1227,26 +1297,39 @@ namespace LastBlock.UI
         {
             DrawSolidRect(new Rect(0f, 0f, refW, refH), new Color(0.02f, 0.02f, 0.02f, 0.56f));
             Rect win = new Rect((refW - 976f) * 0.5f, (refH - 634f) * 0.5f, 976f, 634f);
-            GUI.DrawTexture(win, _texMedPouchBg);
-            DrawRectOutline(win, new Color(0.68f, 0.24f, 0.20f, 0.96f), 2f);
-            DrawStitchedBorder(new Rect(win.x + 6f, win.y + 6f, win.width - 12f, win.height - 12f), new Color(0.84f, 0.34f, 0.28f, 0.38f));
+            GUI.DrawTexture(win, _texPanelBg);
+            DrawRectOutline(win, new Color(0.28f, 0.46f, 0.36f, 0.96f), 2f);
+            DrawStitchedBorder(new Rect(win.x + 6f, win.y + 6f, win.width - 12f, win.height - 12f), new Color(0.40f, 0.62f, 0.48f, 0.32f));
 
-            // IFAK Trauma-Pouch Header with Red Cross emblem
+            // Tactical Medical Header with ECG Pulse Badge (replaces white cross on red background)
             DrawHeaderBar(new Rect(win.x + 44f, win.y + 2f, win.width - 46f, 40f),
-                "ПОЛЬОВА АПТЕЧКА ІФАК // АНАТОМІЧНА МЕДИЦИНА (6 ЗОН)", () => CurrentModal = ActiveModalWindow.None);
-            Rect crossBadge = new Rect(win.x + 2f, win.y + 2f, 42f, 40f);
-            DrawSolidRect(crossBadge, new Color(0.72f, 0.16f, 0.14f, 1f));
-            DrawSolidRect(new Rect(crossBadge.x + 17f, crossBadge.y + 9f, 8f, 22f), Color.white);
-            DrawSolidRect(new Rect(crossBadge.x + 10f, crossBadge.y + 16f, 22f, 8f), Color.white);
+                "МЕДИЧНИЙ ОГЛЯД // АНАТОМІЧНА МЕДИЦИНА (6 ЗОН)", () =>
+                {
+                    _medContextOpen = false;
+                    CurrentModal = ActiveModalWindow.None;
+                });
+            Rect ecgBadge = new Rect(win.x + 2f, win.y + 2f, 42f, 40f);
+            if (_texMedBadgeEcg == null)
+                _texMedBadgeEcg = Resources.Load<Texture2D>("Sprites/UI/med_badge_ecg");
+            if (_texMedBadgeEcg != null)
+            {
+                GUI.DrawTexture(ecgBadge, _texMedBadgeEcg, ScaleMode.StretchToFill);
+            }
+            else
+            {
+                DrawSolidRect(ecgBadge, new Color(0.14f, 0.24f, 0.19f, 1f));
+                DrawRectOutline(ecgBadge, new Color(0.36f, 0.68f, 0.50f, 0.9f), 1.5f);
+                DrawSolidRect(new Rect(ecgBadge.x + 6f, ecgBadge.y + 20f, 30f, 2f), new Color(0.45f, 0.95f, 0.62f, 1f));
+            }
 
             var h = player.Health;
             var inv = player.Inventory;
 
-            // Left Side: Realistic Anatomical Human Silhouette Paperdoll (clinical survival style)
+            // Left Side: Realistic Anatomical Human Silhouette Paperdoll (Project Zomboid LMB inspect / RMB treat)
             Rect bodyBox = new Rect(win.x + 20, win.y + 56, 384, 558);
             GUI.DrawTexture(bodyBox, _texPocketRecess);
             DrawRectOutline(bodyBox, new Color(0.32f, 0.36f, 0.35f, 0.9f), 1f);
-            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 10, 356, 22), "АНАТОМІЧНА СХЕМА ТІЛА (КЛІК ПО ЗОНІ)", _headerLabelStyle);
+            GUI.Label(new Rect(bodyBox.x + 14, bodyBox.y + 10, 356, 22), "СХЕМА ТІЛА (ЛКМ — ОГЛЯД, ПКМ — ЛІКУВАТИ)", _headerLabelStyle);
 
             Rect figureStage = new Rect(bodyBox.x + 12, bodyBox.y + 36, 356, 376);
             DrawSolidRect(figureStage, new Color(0.068f, 0.080f, 0.090f, 0.96f));
@@ -1263,7 +1346,7 @@ namespace LastBlock.UI
             if (_bodySilhouetteTex != null)
                 GUI.DrawTexture(silRect, _bodySilhouetteTex, ScaleMode.StretchToFill);
 
-            // Direct clickable anatomical hitboxes matching the exact 200x350 silhouette coordinates
+            // Direct clickable anatomical hitboxes matching the exact 200x350 silhouette coordinates (LMB = inspect, RMB = Zomboid context menu)
             DrawBodySilhouetteHitbox(new Rect(silRect.x + 74f, silRect.y + 12f, 52f, 58f), BodyZone.Head);
             DrawBodySilhouetteHitbox(new Rect(silRect.x + 64f, silRect.y + 70f, 72f, 122f), BodyZone.Torso);
             DrawBodySilhouetteHitbox(new Rect(silRect.x + 22f, silRect.y + 76f, 44f, 134f), BodyZone.LeftArm);
@@ -1271,7 +1354,7 @@ namespace LastBlock.UI
             DrawBodySilhouetteHitbox(new Rect(silRect.x + 62f, silRect.y + 192f, 38f, 150f), BodyZone.LeftLeg);
             DrawBodySilhouetteHitbox(new Rect(silRect.x + 100f, silRect.y + 192f, 38f, 150f), BodyZone.RightLeg);
 
-            // Compact PZ-style clinical callout pills flanking the silhouette (never overlapping arms/hands)
+            // Compact PZ-style clinical callout pills flanking the silhouette (LMB = inspect, RMB = Zomboid context menu)
             DrawBodyCalloutTag(new Rect(figureStage.x + 6, figureStage.y + 16, 98, 42), BodyZone.Head, h,
                 new Vector2(figureStage.x + 104, figureStage.y + 37), new Vector2(silRect.x + 84f, silRect.y + 37f));
             DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 104, figureStage.y + 16, 98, 42), BodyZone.Torso, h,
@@ -1301,25 +1384,25 @@ namespace LastBlock.UI
                 $"Температура тіла: {h.BodyTempC:F1}°C  |  Вологість: {h.ClothingWetness:F0}%",
                 _bodyLabelStyle);
 
-            // Right Side: Selected Zone Diagnostics & Surgical Procedures
-            Rect diagBox = new Rect(win.x + 416, win.y + 54, 524, 546);
+            // Right Side: Selected Zone Diagnostics & Dynamic Inventory-Only Medical Actions
+            Rect diagBox = new Rect(win.x + 416, win.y + 56, 540, 558);
             GUI.Box(diagBox, GUIContent.none, _panelStyle);
 
             var zs = h.GetZone(_selectedBodyZone);
-            GUI.Label(new Rect(diagBox.x + 16, diagBox.y + 12, 490, 24),
+            GUI.Label(new Rect(diagBox.x + 16, diagBox.y + 12, 508, 24),
                 $"ОБРАНА ЗОНА: {_selectedBodyZone.ToUkrainian().ToUpper()}  (Цілісність: {zs.ZoneHealth:F0}%)", _headerLabelStyle);
 
-            DrawBar(new Rect(diagBox.x + 16, diagBox.y + 42, 490, 20),
+            DrawBar(new Rect(diagBox.x + 16, diagBox.y + 42, 508, 20),
                 $"Стан тканин: {zs.ZoneHealth:F0}/100", zs.ZoneHealth / 100f, GetSeverityColor(zs.GetZoneSeverity()));
 
-            Rect woundsArea = new Rect(diagBox.x + 14, diagBox.y + 70, 496, 206);
+            Rect woundsArea = new Rect(diagBox.x + 14, diagBox.y + 70, 512, 214);
             float contentH = (zs.IsFractured ? 36f : 0f) + Mathf.Max(40f, zs.Wounds.Count * 68f + 6f);
-            _medWoundScroll = GUI.BeginScrollView(woundsArea, _medWoundScroll, new Rect(0, 0, 476, contentH));
+            _medWoundScroll = GUI.BeginScrollView(woundsArea, _medWoundScroll, new Rect(0, 0, 492, contentH));
 
             float wy = 2f;
             if (zs.IsFractured)
             {
-                DrawStatusPill(new Rect(2, wy, 470, 28),
+                DrawStatusPill(new Rect(2, wy, 486, 28),
                     zs.IsSplinted ? "ПЕРЕЛОМ КІСТКИ (Накладено шину — зростається)" : "ПЕРЕЛОМ КІНЦІВКИ! Потрібна фіксуюча шина!",
                     zs.IsSplinted ? GameConstants.MoodleYellow : GameConstants.MoodleRed);
                 wy += 34f;
@@ -1327,14 +1410,14 @@ namespace LastBlock.UI
 
             if (zs.Wounds.Count == 0 && !zs.IsFractured)
             {
-                GUI.Label(new Rect(6, wy + 4, 464, 34), "Ушкоджень у цій анатомічній зоні не виявлено. Стан задовільний.", _bodyLabelStyle);
+                GUI.Label(new Rect(6, wy + 4, 480, 34), "Ушкоджень у цій анатомічній зоні не виявлено. Стан задовільний.", _bodyLabelStyle);
             }
             else
             {
                 for (int i = 0; i < zs.Wounds.Count; i++)
                 {
                     var w = zs.Wounds[i];
-                    Rect wr = new Rect(2, wy, 470, 62);
+                    Rect wr = new Rect(2, wy, 486, 62);
                     GUI.DrawTexture(wr, _texSlotBg);
                     Color stripeCol = w.Type == WoundType.Bite ? new Color(0.92f, 0.14f, 0.14f, 1f)
                         : w.Type == WoundType.DeepWound || w.Type == WoundType.BulletWound ? GameConstants.MoodleRed
@@ -1347,9 +1430,9 @@ namespace LastBlock.UI
                         : "НЕ ПЕРЕВ'ЯЗАНО";
                     string sutureTxt = w.RequiresSuture ? (w.IsSutured ? " | Зашито" : " | ПОТРІБНІ ШВИ!") : "";
                     string biteHint = w.Type == WoundType.Bite && !w.IsDisinfected ? " [ДЕЗІНФІКУЙТЕ!]" : "";
-                    GUI.Label(new Rect(wr.x + 12, wr.y + 4, 452, 20),
+                    GUI.Label(new Rect(wr.x + 12, wr.y + 4, 468, 20),
                         $"{w.Type.ToUkrainian().ToUpper()} — {bState}{sutureTxt}{biteHint}", _headerLabelStyle);
-                    GUI.Label(new Rect(wr.x + 12, wr.y + 26, 452, 32),
+                    GUI.Label(new Rect(wr.x + 12, wr.y + 26, 468, 32),
                         $"Кровотеча: {w.EffectiveBleedMlPerSec:F1} мл/с | Дезінфекція: {(w.IsDisinfected ? "Так" : "Ні")}\n" +
                         $"Локальна інфекція: {w.LocalInfection:F0}% | Загоєння: {w.HealProgress:F0}%",
                         _smallWrapStyle);
@@ -1358,89 +1441,259 @@ namespace LastBlock.UI
             }
             GUI.EndScrollView();
 
-            // Surgical & Medical Action Buttons
+            // Project Zomboid-style: show ONLY medicines actually present in inventory (count > 0)
             float btnY = diagBox.y + 308f;
-            GUI.Label(new Rect(diagBox.x + 16, btnY - 24, 490, 22), "ДОСТУПНІ МЕДИЧНІ МАНІПУЛЯЦІЇ:", _headerLabelStyle);
+            GUI.Label(new Rect(diagBox.x + 16, btnY - 26f, 508, 22), "МЕДИКАМЕНТИ В РЮКЗАКУ (АБО ПКМ ПО ЗОНІ ТІЛА):", _headerLabelStyle);
 
-            int disinfCount = inv.CountItem("antiseptic") + inv.CountItem("herbal_poultice");
-            if (GUI.Button(new Rect(diagBox.x + 16, btnY, 240, 36),
-                $"1. Дезінфікувати рану ({disinfCount})", _buttonStyle))
+            var availableActions = BuildAvailableMedActions(inv, h, _selectedBodyZone);
+            if (availableActions.Count == 0)
             {
-                if (inv.CountItem("antiseptic") > 0 && h.DisinfectZone(_selectedBodyZone))
+                Rect emptyBox = new Rect(diagBox.x + 16f, btnY + 4f, 508f, 54f);
+                DrawSolidRect(emptyBox, new Color(0.08f, 0.095f, 0.09f, 0.78f));
+                DrawRectOutline(emptyBox, new Color(0.28f, 0.34f, 0.31f, 0.7f), 1f);
+                GUI.Label(emptyBox, "У рюкзаку немає доступних медикаментів.\nЗнайдіть бинти, антисептик, шини або ліки.", _smallCenteredStyle);
+            }
+            else
+            {
+                float colW = 248f;
+                float colGap = 12f;
+                for (int i = 0; i < availableActions.Count; i++)
                 {
-                    inv.ConsumeItem("antiseptic", 1);
+                    int col = i % 2;
+                    int row = i / 2;
+                    Rect br = new Rect(diagBox.x + 16f + col * (colW + colGap), btnY + row * 42f, colW, 34f);
+                    if (GUI.Button(br, availableActions[i].Label, _buttonStyle))
+                    {
+                        availableActions[i].Execute();
+                        _bodyTexRefreshTimer = 0f;
+                        AudioManager.Instance?.PlayUi();
+                    }
                 }
-                else if (inv.CountItem("herbal_poultice") > 0 && h.DisinfectZone(_selectedBodyZone))
+            }
+
+            // Floating Project Zomboid-style RMB Context Menu over body parts
+            if (_medContextOpen)
+            {
+                DrawMedicalContextMenu(refW, refH, inv, h);
+            }
+        }
+
+        private List<MedContextAction> BuildAvailableMedActions(InventorySystem inv, AnatomicalHealthSystem h, BodyZone zone)
+        {
+            var list = new List<MedContextAction>();
+            if (inv == null || h == null) return list;
+
+            int antiseptic = inv.CountItem("antiseptic");
+            if (antiseptic > 0)
+            {
+                list.Add(new MedContextAction
                 {
-                    inv.ConsumeItem("herbal_poultice", 1);
-                    h.TakePainkillers(24f);
-                    h.TakeAntibiotics(18f);
-                    GameEvents.RaiseToast("Рану оброблено трав'яною припаркою!", MoodleSeverity.Green);
-                }
-                else
+                    Label = $"Дезінфікувати ({antiseptic})",
+                    Execute = () =>
+                    {
+                        if (h.DisinfectZone(zone)) inv.ConsumeItem("antiseptic", 1);
+                        else GameEvents.RaiseToast("У цій зоні немає ран, що потребують дезінфекції.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int poultice = inv.CountItem("herbal_poultice");
+            if (poultice > 0)
+            {
+                list.Add(new MedContextAction
                 {
-                    GameEvents.RaiseToast("Немає антисептика чи трав'яної припарки, або зона не потребує обробки.", MoodleSeverity.Yellow);
+                    Label = $"Трав'яна припарка ({poultice})",
+                    Execute = () =>
+                    {
+                        if (h.DisinfectZone(zone))
+                        {
+                            inv.ConsumeItem("herbal_poultice", 1);
+                            h.TakePainkillers(24f);
+                            h.TakeAntibiotics(18f);
+                            GameEvents.RaiseToast("Рану оброблено трав'яною припаркою!", MoodleSeverity.Green);
+                        }
+                        else GameEvents.RaiseToast("У цій зоні немає ран для припарки.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int suture = inv.CountItem("suture_kit");
+            if (suture > 0)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Зашити рану ({suture})",
+                    Execute = () =>
+                    {
+                        if (h.SutureZone(zone)) inv.ConsumeItem("suture_kit", 1);
+                        else GameEvents.RaiseToast("У цій зоні немає глибоких ран для швів.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int sterile = inv.CountItem("sterile_bandage");
+            if (sterile > 0)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Стерильний бинт ({sterile})",
+                    Execute = () =>
+                    {
+                        if (h.BandageZone(zone, BandageQuality.SterileBandage)) inv.ConsumeItem("sterile_bandage", 1);
+                        else GameEvents.RaiseToast("У цій зоні немає відкритих ран.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int rag = inv.CountItem("dirty_rag");
+            if (rag > 0)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Брудна ганчірка ({rag}) [!]",
+                    Execute = () =>
+                    {
+                        if (h.BandageZone(zone, BandageQuality.DirtyRag)) inv.ConsumeItem("dirty_rag", 1);
+                        else GameEvents.RaiseToast("У цій зоні немає відкритих ран.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int splint = inv.CountItem("splint");
+            if (splint > 0)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Накласти шину ({splint})",
+                    Execute = () =>
+                    {
+                        if (h.ApplySplint(zone)) inv.ConsumeItem("splint", 1);
+                        else GameEvents.RaiseToast("У цій зоні немає перелому.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int medkit = inv.CountItem("medkit");
+            if (medkit > 0)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Аптечка ІФАК ({medkit})",
+                    Execute = () =>
+                    {
+                        bool used = false;
+                        if (h.DisinfectZone(zone)) used = true;
+                        if (h.SutureZone(zone)) used = true;
+                        if (h.BandageZone(zone, BandageQuality.SterileBandage)) used = true;
+                        if (h.ApplySplint(zone)) used = true;
+                        if (used)
+                        {
+                            inv.ConsumeItem("medkit", 1);
+                            h.TakePainkillers(30f);
+                            GameEvents.RaiseToast($"Аптечку ІФАК застосовано до зони: {zone.ToUkrainian()}!", MoodleSeverity.Green);
+                        }
+                        else GameEvents.RaiseToast("Ця зона не потребує лікування аптечкою.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int painkillers = inv.CountItem("painkillers");
+            if (painkillers > 0)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Знеболювальне ({painkillers})",
+                    Execute = () =>
+                    {
+                        if (inv.ConsumeItem("painkillers", 1)) h.TakePainkillers();
+                    }
+                });
+            }
+
+            int antibiotics = inv.CountItem("antibiotics");
+            if (antibiotics > 0)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Антибіотики ({antibiotics})",
+                    Execute = () =>
+                    {
+                        if (inv.ConsumeItem("antibiotics", 1)) h.TakeAntibiotics();
+                    }
+                });
+            }
+
+            return list;
+        }
+
+        private void DrawMedicalContextMenu(float refW, float refH, InventorySystem inv, AnatomicalHealthSystem h)
+        {
+            var actions = BuildAvailableMedActions(inv, h, _medContextZone);
+            float menuW = 248f;
+            float rowH = 30f;
+            float headerH = 26f;
+            int rowCount = Mathf.Max(1, actions.Count);
+            float menuH = headerH + rowCount * rowH + 10f;
+
+            float mx = Mathf.Clamp(_medContextPos.x, 8f, refW - menuW - 8f);
+            float my = Mathf.Clamp(_medContextPos.y, 8f, refH - menuH - 8f);
+            Rect menuRect = new Rect(mx, my, menuW, menuH);
+
+            DrawSolidRect(new Rect(menuRect.x + 3f, menuRect.y + 3f, menuRect.width, menuRect.height), new Color(0f, 0f, 0f, 0.55f));
+            DrawSolidRect(menuRect, new Color(0.10f, 0.125f, 0.115f, 0.98f));
+            DrawRectOutline(menuRect, new Color(0.42f, 0.68f, 0.52f, 0.95f), 1.5f);
+
+            Rect hdr = new Rect(menuRect.x + 1f, menuRect.y + 1f, menuRect.width - 2f, headerH);
+            DrawSolidRect(hdr, new Color(0.16f, 0.23f, 0.19f, 1f));
+            GUI.Label(new Rect(hdr.x + 8f, hdr.y + 3f, hdr.width - 16f, hdr.height - 4f),
+                $"ЛІКУВАТИ: {_medContextZone.ToUkrainian().ToUpper()}", _headerLabelStyle);
+
+            if (actions.Count == 0)
+            {
+                GUI.Label(new Rect(menuRect.x + 10f, menuRect.y + headerH + 6f, menuRect.width - 20f, rowH),
+                    "Немає медикаментів у рюкзаку", _smallLabelStyle);
+            }
+            else
+            {
+                for (int i = 0; i < actions.Count; i++)
+                {
+                    Rect itemRect = new Rect(menuRect.x + 5f, menuRect.y + headerH + 5f + i * rowH, menuRect.width - 10f, rowH - 2f);
+                    if (GUI.Button(itemRect, actions[i].Label, _buttonStyle))
+                    {
+                        actions[i].Execute();
+                        _medContextOpen = false;
+                        _bodyTexRefreshTimer = 0f;
+                        AudioManager.Instance?.PlayUi();
+                        return;
+                    }
                 }
             }
 
-            if (GUI.Button(new Rect(diagBox.x + 266, btnY, 240, 36),
-                $"2. Зашити глибоку рану ({inv.CountItem("suture_kit")})", _buttonStyle))
+            if (Event.current.type == EventType.MouseDown && !menuRect.Contains(Event.current.mousePosition))
             {
-                if (inv.CountItem("suture_kit") > 0 && h.SutureZone(_selectedBodyZone))
-                    inv.ConsumeItem("suture_kit", 1);
-                else
-                    GameEvents.RaiseToast("Немає шовного набору або немає глибоких ран у цій зоні.", MoodleSeverity.Yellow);
-            }
-
-            if (GUI.Button(new Rect(diagBox.x + 16, btnY + 44, 240, 36),
-                $"3. Стерильний бинт ({inv.CountItem("sterile_bandage")})", _buttonStyle))
-            {
-                if (inv.CountItem("sterile_bandage") > 0 && h.BandageZone(_selectedBodyZone, BandageQuality.SterileBandage))
-                    inv.ConsumeItem("sterile_bandage", 1);
-                else
-                    GameEvents.RaiseToast("Немає стерильного бинта або відкритих ран.", MoodleSeverity.Yellow);
-            }
-
-            if (GUI.Button(new Rect(diagBox.x + 266, btnY + 44, 240, 36),
-                $"4. Брудна ганчірка ({inv.CountItem("dirty_rag")}) [!]", _buttonStyle))
-            {
-                if (inv.CountItem("dirty_rag") > 0 && h.BandageZone(_selectedBodyZone, BandageQuality.DirtyRag))
-                    inv.ConsumeItem("dirty_rag", 1);
-                else
-                    GameEvents.RaiseToast("Немає ганчірок або відкритих ран.", MoodleSeverity.Yellow);
-            }
-
-            if (GUI.Button(new Rect(diagBox.x + 16, btnY + 88, 240, 36),
-                $"5. Накласти шину ({inv.CountItem("splint")})", _buttonStyle))
-            {
-                if (inv.CountItem("splint") > 0 && h.ApplySplint(_selectedBodyZone))
-                    inv.ConsumeItem("splint", 1);
-                else
-                    GameEvents.RaiseToast("Потрібна шина та наявний перелом у цій зоні.", MoodleSeverity.Yellow);
-            }
-
-            if (GUI.Button(new Rect(diagBox.x + 266, btnY + 88, 240, 36),
-                $"6. Прийняти знеболювальне ({inv.CountItem("painkillers")})", _buttonStyle))
-            {
-                if (inv.ConsumeItem("painkillers", 1)) h.TakePainkillers();
-                else GameEvents.RaiseToast("Знеболювальне відсутнє в рюкзаку!", MoodleSeverity.Yellow);
-            }
-
-            if (GUI.Button(new Rect(diagBox.x + 16, btnY + 132, 490, 36),
-                $"7. Прийняти антибіотики проти сепсису ({inv.CountItem("antibiotics")})", _buttonStyle))
-            {
-                if (inv.ConsumeItem("antibiotics", 1)) h.TakeAntibiotics();
-                else GameEvents.RaiseToast("Антибіотики відсутні! Шукайте в Аптеці «Фарма-7».", MoodleSeverity.Yellow);
+                _medContextOpen = false;
             }
         }
 
         private void DrawBodySilhouetteHitbox(Rect r, BodyZone zone)
         {
-            if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+            Event ev = Event.current;
+            if (ev.type == EventType.MouseDown && r.Contains(ev.mousePosition))
             {
                 _selectedBodyZone = zone;
                 _bodyTexRefreshTimer = 0f;
+                if (ev.button == 1)
+                {
+                    _medContextZone = zone;
+                    _medContextPos = ev.mousePosition;
+                    _medContextOpen = true;
+                }
+                else
+                {
+                    _medContextOpen = false;
+                }
                 AudioManager.Instance?.PlayUi();
+                ev.Use();
             }
         }
 
@@ -1474,11 +1727,23 @@ namespace LastBlock.UI
             GUI.Label(new Rect(r.x + 8, r.y + 4, r.width - 10, 18), shortName, _headerLabelStyle);
             GUI.Label(new Rect(r.x + 8, r.y + 22, r.width - 10, 18), line2, _smallLabelStyle);
 
-            if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+            Event ev = Event.current;
+            if (ev.type == EventType.MouseDown && r.Contains(ev.mousePosition))
             {
                 _selectedBodyZone = zone;
                 _bodyTexRefreshTimer = 0f;
+                if (ev.button == 1)
+                {
+                    _medContextZone = zone;
+                    _medContextPos = ev.mousePosition;
+                    _medContextOpen = true;
+                }
+                else
+                {
+                    _medContextOpen = false;
+                }
                 AudioManager.Instance?.PlayUi();
+                ev.Use();
             }
         }
 
