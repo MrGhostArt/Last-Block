@@ -1096,7 +1096,14 @@ namespace LastBlock.UI
             var item = slotIdx < inv.Slots.Count ? inv.Slots[slotIdx] : null;
             if (item?.Definition != null)
             {
-                DrawSpriteGui(new Rect(sr.x + 15f, sr.y + 14f, 54f, 54f), item.Definition.GetIcon());
+                float iconSize = isQuickSlot
+                    ? Mathf.Min(sr.width - 26f, sr.height - 28f)
+                    : Mathf.Min(sr.width - 20f, sr.height - 22f);
+                float iconX = sr.x + (sr.width - iconSize) * 0.5f;
+                float iconY = isQuickSlot
+                    ? sr.y + 18f
+                    : sr.y + (sr.height - 8f - iconSize) * 0.5f;
+                DrawSpriteGui(new Rect(iconX, iconY, iconSize, iconSize), item.Definition.GetIcon());
                 if (item.Quantity > 1)
                     GUI.Label(new Rect(sr.x + 4f, sr.y + 4f, sr.width - 9f, sr.height - 13f), $"x{item.Quantity}", _slotCountStyle);
                 if (item.Definition.IsPerishable && item.FreshnessHoursRemaining > 0f)
@@ -1325,6 +1332,15 @@ namespace LastBlock.UI
             var h = player.Health;
             var inv = player.Inventory;
 
+            // Precompute floating RMB context menu rect so underlying hitboxes & buttons don't steal clicks from it
+            List<MedContextAction> contextMenuActions = _medContextOpen
+                ? BuildAvailableMedActions(inv, h, _medContextZone)
+                : null;
+            Rect contextMenuRect = _medContextOpen
+                ? GetMedicalContextMenuRect(refW, refH, contextMenuActions.Count)
+                : Rect.zero;
+            bool pointerInMedMenu = _medContextOpen && Event.current != null && contextMenuRect.Contains(Event.current.mousePosition);
+
             // Left Side: Realistic Anatomical Human Silhouette Paperdoll (Project Zomboid LMB inspect / RMB treat)
             Rect bodyBox = new Rect(win.x + 20, win.y + 56, 384, 558);
             GUI.DrawTexture(bodyBox, _texPocketRecess);
@@ -1347,26 +1363,26 @@ namespace LastBlock.UI
                 GUI.DrawTexture(silRect, _bodySilhouetteTex, ScaleMode.StretchToFill);
 
             // Direct clickable anatomical hitboxes matching the exact 200x350 silhouette coordinates (LMB = inspect, RMB = Zomboid context menu)
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + 74f, silRect.y + 12f, 52f, 58f), BodyZone.Head);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + 64f, silRect.y + 70f, 72f, 122f), BodyZone.Torso);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + 22f, silRect.y + 76f, 44f, 134f), BodyZone.LeftArm);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + 134f, silRect.y + 76f, 44f, 134f), BodyZone.RightArm);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + 62f, silRect.y + 192f, 38f, 150f), BodyZone.LeftLeg);
-            DrawBodySilhouetteHitbox(new Rect(silRect.x + 100f, silRect.y + 192f, 38f, 150f), BodyZone.RightLeg);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 74f, silRect.y + 12f, 52f, 58f), BodyZone.Head, pointerInMedMenu);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 64f, silRect.y + 70f, 72f, 122f), BodyZone.Torso, pointerInMedMenu);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 22f, silRect.y + 76f, 44f, 134f), BodyZone.LeftArm, pointerInMedMenu);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 134f, silRect.y + 76f, 44f, 134f), BodyZone.RightArm, pointerInMedMenu);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 62f, silRect.y + 192f, 38f, 150f), BodyZone.LeftLeg, pointerInMedMenu);
+            DrawBodySilhouetteHitbox(new Rect(silRect.x + 100f, silRect.y + 192f, 38f, 150f), BodyZone.RightLeg, pointerInMedMenu);
 
             // Compact PZ-style clinical callout pills flanking the silhouette (LMB = inspect, RMB = Zomboid context menu)
             DrawBodyCalloutTag(new Rect(figureStage.x + 6, figureStage.y + 16, 98, 42), BodyZone.Head, h,
-                new Vector2(figureStage.x + 104, figureStage.y + 37), new Vector2(silRect.x + 84f, silRect.y + 37f));
+                new Vector2(figureStage.x + 104, figureStage.y + 37), new Vector2(silRect.x + 84f, silRect.y + 37f), pointerInMedMenu);
             DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 104, figureStage.y + 16, 98, 42), BodyZone.Torso, h,
-                new Vector2(figureStage.x + figureStage.width - 104, figureStage.y + 37), new Vector2(silRect.x + 114f, silRect.y + 92f));
+                new Vector2(figureStage.x + figureStage.width - 104, figureStage.y + 37), new Vector2(silRect.x + 114f, silRect.y + 92f), pointerInMedMenu);
             DrawBodyCalloutTag(new Rect(figureStage.x + 6, figureStage.y + 138, 92, 46), BodyZone.LeftArm, h,
-                new Vector2(figureStage.x + 98, figureStage.y + 160), new Vector2(silRect.x + 54f, silRect.y + 148f));
+                new Vector2(figureStage.x + 98, figureStage.y + 160), new Vector2(silRect.x + 54f, silRect.y + 148f), pointerInMedMenu);
             DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 98, figureStage.y + 138, 92, 46), BodyZone.RightArm, h,
-                new Vector2(figureStage.x + figureStage.width - 98, figureStage.y + 160), new Vector2(silRect.x + 146f, silRect.y + 148f));
+                new Vector2(figureStage.x + figureStage.width - 98, figureStage.y + 160), new Vector2(silRect.x + 146f, silRect.y + 148f), pointerInMedMenu);
             DrawBodyCalloutTag(new Rect(figureStage.x + 6, figureStage.y + 276, 96, 46), BodyZone.LeftLeg, h,
-                new Vector2(figureStage.x + 102, figureStage.y + 298), new Vector2(silRect.x + 78f, silRect.y + 272f));
+                new Vector2(figureStage.x + 102, figureStage.y + 298), new Vector2(silRect.x + 78f, silRect.y + 272f), pointerInMedMenu);
             DrawBodyCalloutTag(new Rect(figureStage.x + figureStage.width - 102, figureStage.y + 276, 96, 46), BodyZone.RightLeg, h,
-                new Vector2(figureStage.x + figureStage.width - 102, figureStage.y + 298), new Vector2(silRect.x + 122f, silRect.y + 272f));
+                new Vector2(figureStage.x + figureStage.width - 102, figureStage.y + 298), new Vector2(silRect.x + 122f, silRect.y + 272f), pointerInMedMenu);
 
             // On-body visual wound/bandage/fracture markers
             DrawLimbOverlayMarker(new Vector2(silRect.x + 100f, silRect.y + 38f), BodyZone.Head, h);
@@ -1462,7 +1478,11 @@ namespace LastBlock.UI
                     int col = i % 2;
                     int row = i / 2;
                     Rect br = new Rect(diagBox.x + 16f + col * (colW + colGap), btnY + row * 42f, colW, 34f);
-                    if (GUI.Button(br, availableActions[i].Label, _buttonStyle))
+                    if (pointerInMedMenu)
+                    {
+                        GUI.Box(br, availableActions[i].Label, _buttonStyle);
+                    }
+                    else if (GUI.Button(br, availableActions[i].Label, _buttonStyle))
                     {
                         availableActions[i].Execute();
                         _bodyTexRefreshTimer = 0f;
@@ -1474,7 +1494,7 @@ namespace LastBlock.UI
             // Floating Project Zomboid-style RMB Context Menu over body parts
             if (_medContextOpen)
             {
-                DrawMedicalContextMenu(refW, refH, inv, h);
+                DrawMedicalContextMenu(contextMenuRect, contextMenuActions);
             }
         }
 
@@ -1626,18 +1646,22 @@ namespace LastBlock.UI
             return list;
         }
 
-        private void DrawMedicalContextMenu(float refW, float refH, InventorySystem inv, AnatomicalHealthSystem h)
+        private Rect GetMedicalContextMenuRect(float refW, float refH, int actionCount)
         {
-            var actions = BuildAvailableMedActions(inv, h, _medContextZone);
-            float menuW = 248f;
-            float rowH = 30f;
-            float headerH = 26f;
-            int rowCount = Mathf.Max(1, actions.Count);
+            const float menuW = 248f;
+            const float rowH = 30f;
+            const float headerH = 26f;
+            int rowCount = Mathf.Max(1, actionCount);
             float menuH = headerH + rowCount * rowH + 10f;
-
             float mx = Mathf.Clamp(_medContextPos.x, 8f, refW - menuW - 8f);
             float my = Mathf.Clamp(_medContextPos.y, 8f, refH - menuH - 8f);
-            Rect menuRect = new Rect(mx, my, menuW, menuH);
+            return new Rect(mx, my, menuW, menuH);
+        }
+
+        private void DrawMedicalContextMenu(Rect menuRect, List<MedContextAction> actions)
+        {
+            const float rowH = 30f;
+            const float headerH = 26f;
 
             DrawSolidRect(new Rect(menuRect.x + 3f, menuRect.y + 3f, menuRect.width, menuRect.height), new Color(0f, 0f, 0f, 0.55f));
             DrawSolidRect(menuRect, new Color(0.10f, 0.125f, 0.115f, 0.98f));
@@ -1648,7 +1672,7 @@ namespace LastBlock.UI
             GUI.Label(new Rect(hdr.x + 8f, hdr.y + 3f, hdr.width - 16f, hdr.height - 4f),
                 $"ЛІКУВАТИ: {_medContextZone.ToUkrainian().ToUpper()}", _headerLabelStyle);
 
-            if (actions.Count == 0)
+            if (actions == null || actions.Count == 0)
             {
                 GUI.Label(new Rect(menuRect.x + 10f, menuRect.y + headerH + 6f, menuRect.width - 20f, rowH),
                     "Немає медикаментів у рюкзаку", _smallLabelStyle);
@@ -1669,16 +1693,17 @@ namespace LastBlock.UI
                 }
             }
 
-            if (Event.current.type == EventType.MouseDown && !menuRect.Contains(Event.current.mousePosition))
+            if (Event.current != null && Event.current.type == EventType.MouseDown && !menuRect.Contains(Event.current.mousePosition))
             {
                 _medContextOpen = false;
             }
         }
 
-        private void DrawBodySilhouetteHitbox(Rect r, BodyZone zone)
+        private void DrawBodySilhouetteHitbox(Rect r, BodyZone zone, bool blockPointerInput)
         {
+            if (blockPointerInput) return;
             Event ev = Event.current;
-            if (ev.type == EventType.MouseDown && r.Contains(ev.mousePosition))
+            if (ev != null && ev.type == EventType.MouseDown && (ev.button == 0 || ev.button == 1) && r.Contains(ev.mousePosition))
             {
                 _selectedBodyZone = zone;
                 _bodyTexRefreshTimer = 0f;
@@ -1697,7 +1722,7 @@ namespace LastBlock.UI
             }
         }
 
-        private void DrawBodyCalloutTag(Rect r, BodyZone zone, AnatomicalHealthSystem h, Vector2 lineFrom, Vector2 lineTo)
+        private void DrawBodyCalloutTag(Rect r, BodyZone zone, AnatomicalHealthSystem h, Vector2 lineFrom, Vector2 lineTo, bool blockPointerInput)
         {
             var status = h.GetZone(zone);
             Color col = GetSeverityColor(status.GetZoneSeverity());
@@ -1727,8 +1752,9 @@ namespace LastBlock.UI
             GUI.Label(new Rect(r.x + 8, r.y + 4, r.width - 10, 18), shortName, _headerLabelStyle);
             GUI.Label(new Rect(r.x + 8, r.y + 22, r.width - 10, 18), line2, _smallLabelStyle);
 
+            if (blockPointerInput) return;
             Event ev = Event.current;
-            if (ev.type == EventType.MouseDown && r.Contains(ev.mousePosition))
+            if (ev != null && ev.type == EventType.MouseDown && (ev.button == 0 || ev.button == 1) && r.Contains(ev.mousePosition))
             {
                 _selectedBodyZone = zone;
                 _bodyTexRefreshTimer = 0f;
@@ -2960,6 +2986,7 @@ namespace LastBlock.UI
         private void DrawSolidRect(Rect r, Color col)
         {
             Color prev = GUI.color;
+            col.a *= prev.a;
             GUI.color = col;
             GUI.DrawTexture(r, _texWhite);
             GUI.color = prev;

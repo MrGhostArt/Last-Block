@@ -726,19 +726,27 @@ namespace LastBlock.World
 
                         Vector2 candPos;
                         float rotZ = Mathf.Atan2(inwardDir.y, inwardDir.x) * Mathf.Rad2Deg + 90f;
-                        if (sideA != null && sideA.IsWall)
+                        int sideAx = x + (int)perp.x;
+                        int sideAy = y + (int)perp.y;
+                        int sideBx = x - (int)perp.x;
+                        int sideBy = y - (int)perp.y;
+                        bool sideAValid = sideA != null && sideA.IsWall &&
+                                          IsInteriorOpenForSwitch(grid, sideAx + inwardDir.x, sideAy + inwardDir.y, b.Id);
+                        bool sideBValid = sideB != null && sideB.IsWall &&
+                                          IsInteriorOpenForSwitch(grid, sideBx + inwardDir.x, sideBy + inwardDir.y, b.Id);
+                        if (sideAValid)
                         {
-                            Vector2 wallCenter = new Vector2(x + perp.x + 0.5f, y + perp.y + 0.5f);
+                            Vector2 wallCenter = new Vector2(sideAx + 0.5f, sideAy + 0.5f);
                             candPos = wallCenter + (Vector2)inwardDir * 0.56f - perp * 0.14f;
                         }
-                        else if (sideB != null && sideB.IsWall)
+                        else if (sideBValid)
                         {
-                            Vector2 wallCenter = new Vector2(x - perp.x + 0.5f, y - perp.y + 0.5f);
+                            Vector2 wallCenter = new Vector2(sideBx + 0.5f, sideBy + 0.5f);
                             candPos = wallCenter + (Vector2)inwardDir * 0.56f + perp * 0.14f;
                         }
                         else
                         {
-                            // Fallback if no adjacent wall tile: mount on the inward edge of the door tile
+                            // Fallback if no unobstructed adjacent wall tile: mount on the inward edge of the door tile
                             candPos = new Vector2(x + 0.5f, y + 0.5f) + (Vector2)inwardDir * 0.56f;
                         }
 
@@ -782,6 +790,12 @@ namespace LastBlock.World
                 sw.Initialize(b.Id, b.NameUk, b.LightsSwitchedOn);
                 b.LightSwitches.Add(sw);
             }
+        }
+
+        private static bool IsInteriorOpenForSwitch(WorldGrid grid, int x, int y, int buildingId)
+        {
+            var cell = grid.GetCell(x, y);
+            return cell != null && cell.BuildingId == buildingId && !cell.IsWall;
         }
 
         private static bool IsExteriorZoneBoundaryCell(BuildingZone zone, int x, int y)
