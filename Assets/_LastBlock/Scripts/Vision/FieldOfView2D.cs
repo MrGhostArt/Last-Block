@@ -25,8 +25,9 @@ namespace LastBlock.Vision
         private Transform _viewer;
         private Vector2 _aimDirection = Vector2.right;
         private float _activeViewDistance = GameConstants.FovViewDistance;
+        private float _activeFovAngle = GameConstants.FovDayAngleDegrees;
 
-        public float CurrentFovAngle => GameConstants.FovAngleDegrees;
+        public float CurrentFovAngle => _activeFovAngle;
         public float CurrentViewDistance => _activeViewDistance;
 
         private void Awake()
@@ -104,11 +105,13 @@ namespace LastBlock.Vision
             _viewer = viewer;
         }
 
-        public void SetVisionParameters(Vector2 aimDir, float viewDistance)
+        public void SetVisionParameters(Vector2 aimDir, float viewDistance, float fovAngleDegrees = -1f)
         {
             if (aimDir.sqrMagnitude > 0.001f)
                 _aimDirection = aimDir.normalized;
             _activeViewDistance = Mathf.Clamp(viewDistance, 4f, 22f);
+            if (fovAngleDegrees > 0f)
+                _activeFovAngle = Mathf.Clamp(fovAngleDegrees, 50f, 175f);
         }
 
         private void LateUpdate()
@@ -124,7 +127,7 @@ namespace LastBlock.Vision
             if (_fogMesh == null) InitializeFogMesh();
 
             float aimAngleDeg = Mathf.Atan2(_aimDirection.y, _aimDirection.x) * Mathf.Rad2Deg;
-            float halfCone = GameConstants.FovAngleDegrees * 0.5f; // 45 degrees -> 90 total!
+            float halfCone = _activeFovAngle * 0.5f;
             int ringVerts = TotalRays360 + 1;
 
             for (int i = 0; i <= TotalRays360; i++)
@@ -206,7 +209,7 @@ namespace LastBlock.Vision
                 return false;
 
             float angleToTarget = Vector2.Angle(_aimDirection, toTarget);
-            if (angleToTarget > GameConstants.FovAngleDegrees * 0.5f + 2f)
+            if (angleToTarget > _activeFovAngle * 0.5f + 2f)
                 return false;
 
             if (Physics2D.Raycast(origin, toTarget.normalized, dist - 0.25f, GameConstants.VisionBlockerMask).collider != null)

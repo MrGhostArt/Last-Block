@@ -16,6 +16,7 @@ namespace LastBlock.Inventory
         public const int HotbarSize = 6;
 
         private readonly List<ItemInstance> _slots = new List<ItemInstance>();
+        private readonly HashSet<string> _unlockedBlueprints = new HashSet<string>();
         public bool HasBackpackEquipped { get; private set; }
         public int ActiveHotbarIndex { get; private set; }
 
@@ -23,6 +24,20 @@ namespace LastBlock.Inventory
         public float MaxWeightKg => BaseMaxWeightKg + (HasBackpackEquipped ? BackpackBonusWeightKg : 0f);
 
         public IReadOnlyList<ItemInstance> Slots => _slots;
+        public IReadOnlyCollection<string> UnlockedBlueprints => _unlockedBlueprints;
+
+        public bool HasBlueprint(string blueprintId)
+        {
+            return string.IsNullOrEmpty(blueprintId) || _unlockedBlueprints.Contains(blueprintId);
+        }
+
+        public bool UnlockBlueprint(string blueprintId)
+        {
+            if (string.IsNullOrEmpty(blueprintId)) return false;
+            bool added = _unlockedBlueprints.Add(blueprintId);
+            if (added) GameEvents.RaiseInventoryChanged();
+            return added;
+        }
 
         public float CurrentWeightKg
         {
@@ -75,6 +90,7 @@ namespace LastBlock.Inventory
         public void ClearInventory()
         {
             _slots.Clear();
+            _unlockedBlueprints.Clear();
             HasBackpackEquipped = false;
             ActiveHotbarIndex = 0;
             EnsureSlotCapacity();
@@ -256,9 +272,10 @@ namespace LastBlock.Inventory
             GameEvents.RaiseInventoryChanged();
         }
 
-        public void RestoreSavedState(bool hasBackpack, int activeHotbarIndex, IList<ItemInstance> savedSlots)
+        public void RestoreSavedState(bool hasBackpack, int activeHotbarIndex, IList<ItemInstance> savedSlots, IList<string> unlockedBlueprints = null)
         {
             _slots.Clear();
+            _unlockedBlueprints.Clear();
             HasBackpackEquipped = hasBackpack;
             ActiveHotbarIndex = Mathf.Clamp(activeHotbarIndex, 0, HotbarSize - 1);
             EnsureSlotCapacity();
@@ -269,6 +286,14 @@ namespace LastBlock.Inventory
                 {
                     var s = savedSlots[i];
                     _slots[i] = (s != null && !string.IsNullOrEmpty(s.ItemId) && s.Definition != null) ? s.Clone() : null;
+                }
+            }
+            if (unlockedBlueprints != null)
+            {
+                for (int i = 0; i < unlockedBlueprints.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(unlockedBlueprints[i]))
+                        _unlockedBlueprints.Add(unlockedBlueprints[i]);
                 }
             }
             GameEvents.RaiseInventoryChanged();

@@ -14,8 +14,12 @@ namespace LastBlock.Core
         public const int DefaultCityHeight = 88;
         public const float MetersPerTile = 1.25f; // Used for realistic km telemetry
 
-        // Field of View (GDD: Raycast FoV 90 degrees)
-        public const float FovAngleDegrees = 90f;
+        // Field of View (Dynamic Day/Night/Flashlight/Lit-Room Raycast FoV)
+        public const float FovAngleDegrees = 145f;
+        public const float FovDayAngleDegrees = 145f;
+        public const float FovNightAngleDegrees = 75f;
+        public const float FovNightFlashlightAngleDegrees = 115f;
+        public const float FovNightLitRoomAngleDegrees = 140f;
         public const float FovViewDistance = 14.5f;
         public const float CloseSixthSenseRadius = 1.35f;
         public const int FovRayCount = 96;

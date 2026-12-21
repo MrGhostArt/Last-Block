@@ -626,6 +626,40 @@ namespace LastBlock.Player
             return false;
         }
 
+        public bool SutureZoneWithThread(BodyZone zone)
+        {
+            EnsureZones();
+            var z = _zones[zone];
+            for (int i = 0; i < z.Wounds.Count; i++)
+            {
+                var w = z.Wounds[i];
+                if (w.RequiresSuture && !w.IsSutured)
+                {
+                    w.IsSutured = true;
+                    if (PainkillerSuppression < 15f)
+                        Pain = Mathf.Min(100f, Pain + 28f);
+
+                    var (day, hour) = GetCurrentClock();
+                    if (!w.IsDisinfected)
+                    {
+                        w.LocalInfection = Mathf.Min(100f, w.LocalInfection + 20f);
+                        LogMedical(zone, $"Імпровізовані шви нитками ({w.Type.ToUkrainian()}, нестерильно).", day, hour, false);
+                        GameEvents.RaiseToast("Рану зашито нитками! Обробіть антисептиком — є ризик інфекції.", MoodleSeverity.Yellow);
+                    }
+                    else
+                    {
+                        LogMedical(zone, $"Імпровізовані шви нитками по дезінфікованій рані ({w.Type.ToUkrainian()}).", day, hour, false);
+                        GameEvents.RaiseToast($"Зашито глибоку рану нитками: {zone.ToUkrainian()}", MoodleSeverity.Green);
+                    }
+
+                    if (AudioManager.Instance != null) AudioManager.Instance.Play2D("suture_stitch", 0.65f);
+                    GameEvents.RaiseHealthChanged();
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public bool BandageZone(BodyZone zone, BandageQuality quality)
         {
             if (quality == BandageQuality.None) return false;

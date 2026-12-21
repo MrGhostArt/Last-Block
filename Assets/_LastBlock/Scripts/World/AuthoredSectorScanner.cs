@@ -298,6 +298,8 @@ namespace LastBlock.World
                 containers.Add(cont);
             }
 
+            EnsureAllCraftingBlueprintsExistOnMap(containers, rng);
+
             // 8. Scan WorldStations (Sinks, Rain Barrels, Campfires, Portable Generators)
             var foundStations = runtimeRoot.GetComponentsInChildren<WorldStation>(false);
             for (int i = 0; i < foundStations.Length; i++)
@@ -471,31 +473,57 @@ namespace LastBlock.World
                 if (key.Contains("prop_tree_pine") || n.StartsWith("LD_Prop_PineTree"))
                 {
                     go.GetOrAddComponent<ChoppableTree>();
+                    var treeCol = go.GetComponent<BoxCollider2D>();
+                    if (treeCol != null)
+                    {
+                        treeCol.offset = Vector2.zero;
+                        treeCol.size = new Vector2(0.52f, 0.50f);
+                    }
                     continue;
                 }
                 if (key.Contains("berry_bush") || n.StartsWith("LD_Forage_BerryBush"))
                 {
-                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.BerryBush;
+                    var fn = go.GetOrAddComponent<ForageableNode>();
+                    fn.Kind = ForageResourceKind.BerryBush;
+                    fn.RefreshVisual();
                     continue;
                 }
                 if (key.Contains("prop_deadwood") || n.StartsWith("LD_Forage_Deadwood"))
                 {
-                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.Deadwood;
+                    var fn = go.GetOrAddComponent<ForageableNode>();
+                    fn.Kind = ForageResourceKind.Deadwood;
+                    fn.RefreshVisual();
                     continue;
                 }
                 if (key.Contains("prop_sharp_stones") || n.StartsWith("LD_Forage_SharpStones"))
                 {
-                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.SharpStones;
+                    var fn = go.GetOrAddComponent<ForageableNode>();
+                    fn.Kind = ForageResourceKind.SharpStones;
+                    fn.RefreshVisual();
                     continue;
                 }
                 if (key.Contains("prop_mushrooms") || n.StartsWith("LD_Forage_Mushrooms"))
                 {
-                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.WildMushrooms;
+                    var fn = go.GetOrAddComponent<ForageableNode>();
+                    fn.Kind = ForageResourceKind.WildMushrooms;
+                    fn.RefreshVisual();
                     continue;
                 }
                 if (key.Contains("prop_herbs") || n.StartsWith("LD_Forage_Herbs"))
                 {
-                    go.GetOrAddComponent<ForageableNode>().Kind = ForageResourceKind.MedicinalHerbs;
+                    var fn = go.GetOrAddComponent<ForageableNode>();
+                    fn.Kind = ForageResourceKind.MedicinalHerbs;
+                    fn.RefreshVisual();
+                    continue;
+                }
+                if (key.Contains("prop_scrap_pile") || n.StartsWith("LD_Forage_ScrapMetal") || n.StartsWith("LD_Prop_ScrapPile"))
+                {
+                    var oldBox = go.GetComponent<BoxCollider2D>();
+                    if (oldBox != null) UnityEngine.Object.DestroyImmediate(oldBox);
+                    go.layer = GameConstants.LayerDefault;
+                    var fn = go.GetOrAddComponent<ForageableNode>();
+                    fn.Kind = ForageResourceKind.ScrapMetal;
+                    fn.RefreshVisual();
                     continue;
                 }
 
@@ -508,6 +536,12 @@ namespace LastBlock.World
                 if (key.Contains("prop_streetlamp") || n.StartsWith("LD_Streetlamp"))
                 {
                     go.GetOrAddComponent<StreetLampMarker>();
+                    var lampCol = go.GetComponent<BoxCollider2D>();
+                    if (lampCol != null)
+                    {
+                        lampCol.offset = Vector2.zero;
+                        lampCol.size = new Vector2(0.42f, 0.42f);
+                    }
                     continue;
                 }
                 if (key.Contains("broken_glass") || n.StartsWith("LD_Hazard_BrokenGlass"))
@@ -534,6 +568,12 @@ namespace LastBlock.World
                 if (isContainer)
                 {
                     go.tag = "Container";
+                    if (n.StartsWith("AbandonedCar") || n.StartsWith("LD_Car_") || key.Contains("car_"))
+                    {
+                        var carCol = go.GetComponent<BoxCollider2D>();
+                        if (carCol != null && carCol.offset.sqrMagnitude > 0.0001f)
+                            carCol.offset = Vector2.zero;
+                    }
                     var cont = go.GetOrAddComponent<WorldContainer>();
                     var cfg = go.GetOrAddComponent<AuthoredLootConfig>();
                     bool needsPresetInference = cont.Items.Count == 0 && cfg.Preset == LootPresetType.CustomOnly && cfg.GuaranteedItems.Count == 0;
@@ -895,6 +935,61 @@ namespace LastBlock.World
             if (key.Contains("dirt")) return SurfaceType.Dirt;
             if (key.Contains("grass")) return SurfaceType.Grass;
             return fallback;
+        }
+
+        private static void EnsureAllCraftingBlueprintsExistOnMap(List<WorldContainer> containers, System.Random rng)
+        {
+            if (containers == null || containers.Count == 0) return;
+
+            var existingBps = new HashSet<string>();
+            for (int i = 0; i < containers.Count; i++)
+            {
+                var c = containers[i];
+                if (c == null) continue;
+                for (int k = 0; k < c.Items.Count; k++)
+                {
+                    var it = c.Items[k];
+                    if (it != null && it.ItemId == "recipe_note" && !string.IsNullOrEmpty(it.CustomNoteId))
+                        existingBps.Add(it.CustomNoteId);
+                }
+            }
+
+            var allBps = CraftingSystem.Blueprints;
+            for (int b = 0; b < allBps.Count; b++)
+            {
+                string bpId = allBps[b].BlueprintId;
+                if (existingBps.Contains(bpId)) continue;
+
+                // Pick a thematically matching container first; fall back to any container
+                var candidates = new List<WorldContainer>();
+                for (int i = 0; i < containers.Count; i++)
+                {
+                    var c = containers[i];
+                    if (c == null) continue;
+                    var cfg = c.GetComponent<AuthoredLootConfig>();
+                    LootPresetType preset = cfg != null ? cfg.Preset : LootPresetType.CustomOnly;
+
+                    bool match = bpId switch
+                    {
+                        CraftingSystem.BpFieldMed => preset == LootPresetType.PharmacyMedCabinet || preset == LootPresetType.SurgicalSafe,
+                        CraftingSystem.BpSmithing => preset == LootPresetType.WarehouseMaterials || preset == LootPresetType.GasStationShelf || preset == LootPresetType.FuelReserve,
+                        CraftingSystem.BpDefense => preset == LootPresetType.MilitaryArmory || preset == LootPresetType.MilitaryAmmoCrate || preset == LootPresetType.WarehouseMaterials,
+                        CraftingSystem.BpFishing => preset == LootPresetType.ResidentialRandom || preset == LootPresetType.GroceryShelf || preset == LootPresetType.GasStationShelf,
+                        CraftingSystem.BpSpear => preset == LootPresetType.ResidentialRandom || preset == LootPresetType.SurvivorCorpse || preset == LootPresetType.WarehouseMaterials,
+                        _ => preset == LootPresetType.CabinStarter || preset == LootPresetType.ResidentialRandom || preset == LootPresetType.SurvivorCorpse
+                    };
+                    if (match) candidates.Add(c);
+                }
+
+                var targetList = candidates.Count > 0 ? candidates : containers;
+                var chosen = targetList[rng.Next(targetList.Count)];
+                var noteItem = ItemInstance.Create("recipe_note", 1, bpId);
+                if (chosen != null && noteItem != null)
+                {
+                    chosen.Items.Add(noteItem);
+                    existingBps.Add(bpId);
+                }
+            }
         }
     }
 }

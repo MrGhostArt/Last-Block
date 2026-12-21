@@ -78,6 +78,16 @@ namespace LastBlock.Inventory
 
         public float TotalWeightKg => (Definition != null ? Definition.WeightKg : 0.1f) * Mathf.Max(1, Quantity);
 
+        public string DisplayNameUk
+        {
+            get
+            {
+                if (ItemId == "recipe_note" && !string.IsNullOrEmpty(CustomNoteId))
+                    return CraftingSystem.GetBlueprintDisplayNameUk(CustomNoteId);
+                return Definition != null ? Definition.NameUk : ItemId;
+            }
+        }
+
         public ItemInstance Clone()
         {
             return new ItemInstance

@@ -29,7 +29,7 @@ namespace LastBlock.Editor
         private const string TilesDir = "Assets/_LastBlock/Tiles";
         private const string ScriptableObjectsDir = "Assets/_LastBlock/ScriptableObjects";
 
-        [MenuItem("LAST BLOCK/1. Build Prototype Scene, Tiles & Prefabs")]
+        [MenuItem("LAST BLOCK/1. Build Prototype Scene, Tiles and Prefabs")]
         public static void BuildPrototypeSceneAndAssets()
         {
             EnsureDirectories();

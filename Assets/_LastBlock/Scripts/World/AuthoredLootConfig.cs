@@ -77,6 +77,13 @@ namespace LastBlock.World
                 if (item != null) target.Add(item);
             }
 
+            void AddBlueprint(params string[] preferredIds)
+            {
+                string bpId = CraftingSystem.GetRandomBlueprintId(rng, preferredIds);
+                var bpItem = ItemInstance.Create("recipe_note", 1, bpId);
+                if (bpItem != null) target.Add(bpItem);
+            }
+
             bool Roll(double baseChance) => rng.NextDouble() < (baseChance * richness);
 
             switch (preset)
@@ -94,6 +101,7 @@ namespace LastBlock.World
                     else if (Roll(0.35)) Add("clean_water", 1);
                     if (Roll(0.35)) Add("painkillers", 1);
                     else if (Roll(0.32)) Add("battery", 1);
+                    if (Roll(0.16)) AddBlueprint(CraftingSystem.BpPrimitiveTools, CraftingSystem.BpSpear, CraftingSystem.BpFishing);
                     if (target.Count == 0) Add("dirty_rag", rng.Next(1, 3));
                     break;
 
@@ -102,6 +110,7 @@ namespace LastBlock.World
                     if (Roll(0.58)) Add("antiseptic", 1);
                     if (Roll(0.52)) Add("painkillers", rng.Next(1, 3));
                     if (Roll(0.22)) Add("antibiotics", 1);
+                    if (Roll(0.24)) AddBlueprint(CraftingSystem.BpFieldMed);
                     break;
 
                 case LootPresetType.SurgicalSafe:
@@ -109,6 +118,7 @@ namespace LastBlock.World
                     Add("antibiotics", 1);
                     Add("splint", 1);
                     if (Roll(0.70)) Add("medkit", 1);
+                    if (Roll(0.40)) AddBlueprint(CraftingSystem.BpFieldMed);
                     break;
 
                 case LootPresetType.GroceryShelf:
@@ -137,6 +147,7 @@ namespace LastBlock.World
                     if (Roll(0.34)) Add("duct_tape", 1);
                     if (Roll(0.32)) Add("hammer", 1);
                     else if (Roll(0.18)) Add(rng.NextDouble() < 0.65 ? "crowbar" : "axe", 1);
+                    if (Roll(0.18)) AddBlueprint(CraftingSystem.BpSmithing, CraftingSystem.BpDefense, CraftingSystem.BpPrimitiveTools);
                     break;
 
                 case LootPresetType.FuelReserve:
@@ -145,6 +156,7 @@ namespace LastBlock.World
                     if (Roll(0.50)) Add("battery", 1);
                     else Add("scrap_metal", rng.Next(1, 3));
                     if (Roll(0.28)) Add("duct_tape", 1);
+                    if (Roll(0.14)) AddBlueprint(CraftingSystem.BpSmithing);
                     break;
 
                 case LootPresetType.GasStationShelf:
@@ -154,6 +166,7 @@ namespace LastBlock.World
                     if (Roll(0.45)) Add("clean_water", 1);
                     if (Roll(0.40)) Add("duct_tape", 1);
                     if (Roll(0.35)) Add("battery", 1);
+                    if (Roll(0.22)) AddBlueprint(CraftingSystem.BpSmithing, CraftingSystem.BpFishing);
                     break;
 
                 case LootPresetType.MilitaryArmory:
@@ -200,6 +213,7 @@ namespace LastBlock.World
                     else Add("dirty_rag", 1);
                     if (Roll(0.60)) Add("ammo_9mm", rng.Next(4, 9));
                     if (Roll(0.32)) Add("painkillers", 1);
+                    if (Roll(0.28)) AddBlueprint();
                     break;
             }
         }

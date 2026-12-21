@@ -144,6 +144,15 @@ namespace LastBlock.Inventory
                 Damage = 23f, RangeTiles = 1.40f, CooldownSec = 0.52f, StaminaCost = 12f, KnockbackForce = 3.4f, NoiseRadiusTiles = 3.6f
             });
 
+            Register(new ItemDefinition
+            {
+                Id = "wooden_spear", NameUk = "Дерев'яний спис",
+                DescriptionUk = "Довгий мисливський спис із крем'яним наконечником та обмоткою з ниток. Найбільша дальність у ближньому бою.",
+                Category = ItemCategory.MeleeWeapon, IconPath = "Icons/icon_wooden_spear",
+                WeightKg = 1.45f, MaxStack = 1, HasDurability = true, MaxDurability = 75f,
+                Damage = 29f, RangeTiles = 2.05f, CooldownSec = 0.62f, StaminaCost = 11f, KnockbackForce = 4.6f, NoiseRadiusTiles = 2.6f
+            });
+
             // --- RANGED WEAPONS ---
             Register(new ItemDefinition
             {
@@ -319,6 +328,15 @@ namespace LastBlock.Inventory
                 WeightKg = 0.16f, MaxStack = 8, IsPerishable = true, ShelfLifeHours = 72f, SpoiledItemId = "spoiled_food",
                 HungerRestore = 30f, EnergyRestore = 10f, HealthDelta = 5f
             });
+
+            Register(new ItemDefinition
+            {
+                Id = "forest_stew", NameUk = "Гаряча лісова юшка",
+                DescriptionUk = "Навариста юшка з риби або м'яса та диких грибів. Потужно втамовує голод і спрагу, повертає сили.",
+                Category = ItemCategory.Food, IconPath = "Icons/icon_forest_stew",
+                WeightKg = 0.65f, MaxStack = 4, IsPerishable = true, ShelfLifeHours = 72f, SpoiledItemId = "spoiled_food",
+                HungerRestore = 68f, ThirstRestore = 32f, EnergyRestore = 24f, HealthDelta = 12f
+            });
             Register(new ItemDefinition
             {
                 Id = "fresh_meat", NameUk = "Свіжа провізія",
@@ -420,6 +438,14 @@ namespace LastBlock.Inventory
 
             Register(new ItemDefinition
             {
+                Id = "thread", NameUk = "Нитки з тканини",
+                DescriptionUk = "Міцні нитки, розпущені з ганчірки. Використовуються для зашивання ран у медицині [H], крафту шовного набору та обмотки списа.",
+                Category = ItemCategory.Material, IconPath = "Icons/icon_thread",
+                WeightKg = 0.04f, MaxStack = 20
+            });
+
+            Register(new ItemDefinition
+            {
                 Id = "wood_branch", NameUk = "Міцна гілка / Хмиз",
                 DescriptionUk = "Сухе гілля з лісу або зрубаних дерев. Підходить для розпалювання вогнища та крафту саморобної сокири, молотка й вудки.",
                 Category = ItemCategory.Material, IconPath = "Icons/icon_wood_branch",
@@ -503,6 +529,14 @@ namespace LastBlock.Inventory
                 Id = "lore_note", NameUk = "Щоденник / Записка",
                 DescriptionUk = "Залишений документ мешканців сектора. Відкриває деталі колапсу.",
                 Category = ItemCategory.LoreNote, IconPath = "Icons/icon_note",
+                WeightKg = 0.02f, MaxStack = 1
+            });
+
+            Register(new ItemDefinition
+            {
+                Id = "recipe_note", NameUk = "Записка-схема крафту",
+                DescriptionUk = "Польове креслення вцілілого. Натисніть у рюкзаку, щоб вивчити нові рецепти крафту.",
+                Category = ItemCategory.LoreNote, IconPath = "Icons/icon_recipe_note",
                 WeightKg = 0.02f, MaxStack = 1
             });
         }

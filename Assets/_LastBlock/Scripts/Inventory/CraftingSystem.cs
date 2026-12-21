@@ -16,6 +16,13 @@ namespace LastBlock.Inventory
         }
     }
 
+    public class CraftBlueprintInfo
+    {
+        public string BlueprintId;
+        public string TitleUk;
+        public string HintUk;
+    }
+
     public class CraftRecipe
     {
         public string Id;
@@ -24,6 +31,7 @@ namespace LastBlock.Inventory
         public List<CraftIngredient> Ingredients = new List<CraftIngredient>();
         public string RequiredToolItemId; // Optional non-consumed tool (e.g. knife)
         public bool RequiresHeatSource;    // True for water boiling, cooking, rag sterilization
+        public string RequiredBlueprintId; // Null/empty = elementary recipe unlocked from start
         public string ResultItemId;
         public int ResultCount = 1;
         public float NoiseRadius = 2.5f;
@@ -31,10 +39,19 @@ namespace LastBlock.Inventory
 
     /// <summary>
     /// Survival crafting, water boiling, wound-dressing sterilization, weapon repair, and fortification prep.
+    /// Elementary survival crafts are available immediately; advanced schematics unlock via found recipe notes.
     /// </summary>
     public static class CraftingSystem
     {
+        public const string BpPrimitiveTools = "blueprint_primitive_tools";
+        public const string BpSpear = "blueprint_spear";
+        public const string BpFishing = "blueprint_fishing";
+        public const string BpFieldMed = "blueprint_field_med";
+        public const string BpDefense = "blueprint_defense";
+        public const string BpSmithing = "blueprint_smithing";
+
         private static List<CraftRecipe> _recipes;
+        private static List<CraftBlueprintInfo> _blueprints;
 
         public static IReadOnlyList<CraftRecipe> Recipes
         {
@@ -43,6 +60,72 @@ namespace LastBlock.Inventory
                 if (_recipes == null) BuildRecipes();
                 return _recipes;
             }
+        }
+
+        public static IReadOnlyList<CraftBlueprintInfo> Blueprints
+        {
+            get
+            {
+                if (_blueprints == null) BuildBlueprints();
+                return _blueprints;
+            }
+        }
+
+        private static void BuildBlueprints()
+        {
+            _blueprints = new List<CraftBlueprintInfo>
+            {
+                new CraftBlueprintInfo { BlueprintId = BpPrimitiveTools, TitleUk = "Схема: Саморобні інструменти", HintUk = "Будинки, сарай, трупи" },
+                new CraftBlueprintInfo { BlueprintId = BpSpear, TitleUk = "Схема: Мисливський спис", HintUk = "Будинки, склади, трупи" },
+                new CraftBlueprintInfo { BlueprintId = BpFishing, TitleUk = "Схема: Посібник рибалки", HintUk = "Будинки, гастроном, береги" },
+                new CraftBlueprintInfo { BlueprintId = BpFieldMed, TitleUk = "Схема: Польова медицина", HintUk = "Аптека «ФАРМА-7», медшафи, трупи" },
+                new CraftBlueprintInfo { BlueprintId = BpDefense, TitleUk = "Схема: Оборона периметра", HintUk = "Склад, блокпост, трупи" },
+                new CraftBlueprintInfo { BlueprintId = BpSmithing, TitleUk = "Схема: Кування цвяхів", HintUk = "Склад, АЗС, багажники авто" }
+            };
+        }
+
+        public static CraftBlueprintInfo GetBlueprint(string blueprintId)
+        {
+            if (string.IsNullOrEmpty(blueprintId)) return null;
+            var list = Blueprints;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].BlueprintId == blueprintId) return list[i];
+            return null;
+        }
+
+        public static string GetBlueprintDisplayNameUk(string blueprintId)
+        {
+            var bp = GetBlueprint(blueprintId);
+            return bp != null ? bp.TitleUk : "Записка-схема крафту";
+        }
+
+        public static string GetRandomBlueprintId(System.Random rng, string[] preferredIds = null)
+        {
+            if (preferredIds != null && preferredIds.Length > 0)
+                return preferredIds[rng.Next(preferredIds.Length)];
+            var list = Blueprints;
+            return list[rng.Next(list.Count)].BlueprintId;
+        }
+
+        public static string GetRandomBlueprintForZombie(InventorySystem playerInv)
+        {
+            var list = Blueprints;
+            var locked = new List<string>();
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (playerInv == null || !playerInv.HasBlueprint(list[i].BlueprintId))
+                    locked.Add(list[i].BlueprintId);
+            }
+            if (locked.Count > 0)
+                return locked[Random.Range(0, locked.Count)];
+            return list[Random.Range(0, list.Count)].BlueprintId;
+        }
+
+        public static bool IsRecipeUnlocked(CraftRecipe recipe, InventorySystem inv)
+        {
+            if (recipe == null || string.IsNullOrEmpty(recipe.RequiredBlueprintId))
+                return true;
+            return inv != null && inv.HasBlueprint(recipe.RequiredBlueprintId);
         }
 
         private static void BuildRecipes()
@@ -95,11 +178,35 @@ namespace LastBlock.Inventory
                 },
                 new CraftRecipe
                 {
+                    Id = "craft_forest_stew_meat",
+                    TitleUk = "Зварити гарячу юшку (з м'ясом)",
+                    DescriptionUk = "Наваристий суп із м'яса, грибів і чистої води. Ситно насичує та відновлює сили.",
+                    Ingredients = { new CraftIngredient("fresh_meat", 1), new CraftIngredient("forest_mushroom", 1), new CraftIngredient("clean_water", 1) },
+                    RequiresHeatSource = true,
+                    ResultItemId = "forest_stew",
+                    ResultCount = 1,
+                    NoiseRadius = 2.0f
+                },
+                new CraftRecipe
+                {
+                    Id = "craft_forest_stew_fish",
+                    TitleUk = "Зварити гарячу рибну юшку",
+                    DescriptionUk = "Ароматна річкова юшка з риби й диких грибів — чудово відновлює голод, спрагу та енергію.",
+                    Ingredients = { new CraftIngredient("raw_fish", 1), new CraftIngredient("forest_mushroom", 1), new CraftIngredient("clean_water", 1) },
+                    RequiresHeatSource = true,
+                    RequiredBlueprintId = BpFishing,
+                    ResultItemId = "forest_stew",
+                    ResultCount = 1,
+                    NoiseRadius = 2.0f
+                },
+                new CraftRecipe
+                {
                     Id = "craft_herbal_poultice",
                     TitleUk = "Зварити трав'яну припарку",
                     DescriptionUk = "Природний антисептичний і знеболювальний компрес із диких лікарських трав.",
                     Ingredients = { new CraftIngredient("medicinal_herbs", 2), new CraftIngredient("dirty_rag", 1) },
                     RequiresHeatSource = true,
+                    RequiredBlueprintId = BpFieldMed,
                     ResultItemId = "herbal_poultice",
                     ResultCount = 1,
                     NoiseRadius = 1.6f
@@ -139,11 +246,35 @@ namespace LastBlock.Inventory
                 },
                 new CraftRecipe
                 {
+                    Id = "unravel_rag_to_thread",
+                    TitleUk = "Розпустити ганчірку на нитки (x3)",
+                    DescriptionUk = "Отримання міцних ниток для зашивання ран у медицині [H] та крафту.",
+                    Ingredients = { new CraftIngredient("dirty_rag", 1) },
+                    RequiresHeatSource = false,
+                    ResultItemId = "thread",
+                    ResultCount = 3,
+                    NoiseRadius = 1.5f
+                },
+                new CraftRecipe
+                {
+                    Id = "craft_suture_kit",
+                    TitleUk = "Зібрати стерильний шовний набір",
+                    DescriptionUk = "Стерилізована голка з цвяха й тканинні нитки для безпечного зашивання глибоких ран.",
+                    Ingredients = { new CraftIngredient("thread", 2), new CraftIngredient("nails", 1), new CraftIngredient("antiseptic", 1) },
+                    RequiresHeatSource = false,
+                    RequiredBlueprintId = BpFieldMed,
+                    ResultItemId = "suture_kit",
+                    ResultCount = 1,
+                    NoiseRadius = 1.8f
+                },
+                new CraftRecipe
+                {
                     Id = "craft_splint",
                     TitleUk = "Змайструвати шину від переломів",
                     DescriptionUk = "Поєднує дерев'яну планку та тканину для фіксації зламаної кінцівки.",
                     Ingredients = { new CraftIngredient("wood_plank", 1), new CraftIngredient("dirty_rag", 2) },
                     RequiresHeatSource = false,
+                    RequiredBlueprintId = BpFieldMed,
                     ResultItemId = "splint",
                     ResultCount = 1,
                     NoiseRadius = 3.0f
@@ -155,6 +286,7 @@ namespace LastBlock.Inventory
                     DescriptionUk = "Кам'яна сокира з гілки й кременю. Дозволяє рубати дерева на дошки.",
                     Ingredients = { new CraftIngredient("wood_branch", 1), new CraftIngredient("sharp_stone", 1), new CraftIngredient("dirty_rag", 1) },
                     RequiresHeatSource = false,
+                    RequiredBlueprintId = BpPrimitiveTools,
                     ResultItemId = "stone_axe",
                     ResultCount = 1,
                     NoiseRadius = 4.0f
@@ -166,9 +298,23 @@ namespace LastBlock.Inventory
                     DescriptionUk = "Саморобний молоток із каменю й гілки для зведення барикад [B] та майстрування.",
                     Ingredients = { new CraftIngredient("wood_branch", 1), new CraftIngredient("sharp_stone", 1), new CraftIngredient("dirty_rag", 1) },
                     RequiresHeatSource = false,
+                    RequiredBlueprintId = BpPrimitiveTools,
                     ResultItemId = "stone_hammer",
                     ResultCount = 1,
                     NoiseRadius = 4.0f
+                },
+                new CraftRecipe
+                {
+                    Id = "craft_wooden_spear",
+                    TitleUk = "Виготовити дерев'яний спис",
+                    DescriptionUk = "Довгий спис із крем'яним вістрям та обмоткою нитками — найбільша дистанція удару.",
+                    Ingredients = { new CraftIngredient("wood_branch", 2), new CraftIngredient("sharp_stone", 1), new CraftIngredient("thread", 2) },
+                    RequiredToolItemId = "knife|axe|stone_axe",
+                    RequiresHeatSource = false,
+                    RequiredBlueprintId = BpSpear,
+                    ResultItemId = "wooden_spear",
+                    ResultCount = 1,
+                    NoiseRadius = 3.5f
                 },
                 new CraftRecipe
                 {
@@ -177,6 +323,7 @@ namespace LastBlock.Inventory
                     DescriptionUk = "Дозволяє ловити рибу біля берега річки, озера або з дерев'яного пірса.",
                     Ingredients = { new CraftIngredient("wood_branch", 2), new CraftIngredient("dirty_rag", 1), new CraftIngredient("nails", 1) },
                     RequiresHeatSource = false,
+                    RequiredBlueprintId = BpFishing,
                     ResultItemId = "fishing_rod",
                     ResultCount = 1,
                     NoiseRadius = 2.8f
@@ -205,12 +352,26 @@ namespace LastBlock.Inventory
                 },
                 new CraftRecipe
                 {
+                    Id = "craft_nails_from_scrap",
+                    TitleUk = "Викувати цвяхи з металобрухту (x4)",
+                    DescriptionUk = "Перековує розпечений на багатті металобрухт на будівельні цвяхи (потрібен молоток і вогонь).",
+                    Ingredients = { new CraftIngredient("scrap_metal", 1) },
+                    RequiredToolItemId = "hammer|stone_hammer",
+                    RequiresHeatSource = true,
+                    RequiredBlueprintId = BpSmithing,
+                    ResultItemId = "nails",
+                    ResultCount = 4,
+                    NoiseRadius = 7.0f
+                },
+                new CraftRecipe
+                {
                     Id = "craft_spike_trap",
                     TitleUk = "Виготовити пастку з кілками",
                     DescriptionUk = "Оборонна барикадна пастка для вузьких коридорів і входів (потребує молоток).",
                     Ingredients = { new CraftIngredient("wood_plank", 2), new CraftIngredient("nails", 4) },
                     RequiredToolItemId = "hammer|stone_hammer",
                     RequiresHeatSource = false,
+                    RequiredBlueprintId = BpDefense,
                     ResultItemId = "spike_trap_kit",
                     ResultCount = 1,
                     NoiseRadius = 6.5f
@@ -296,6 +457,15 @@ namespace LastBlock.Inventory
             if (recipe == null || inv == null)
             {
                 failReason = "Недоступно";
+                return false;
+            }
+
+            if (!IsRecipeUnlocked(recipe, inv))
+            {
+                var bp = GetBlueprint(recipe.RequiredBlueprintId);
+                failReason = bp != null
+                    ? $"Потрібна записка: {bp.TitleUk} ({bp.HintUk})"
+                    : "Потрібна знайдена записка-схема!";
                 return false;
             }
 

@@ -120,6 +120,7 @@ namespace LastBlock.Core
         public bool HasBackpackEquipped;
         public int ActiveHotbarIndex;
         public List<SavedSlotEntry> InventorySlots = new List<SavedSlotEntry>();
+        public List<string> UnlockedBlueprints = new List<string>();
 
         // Telemetry
         public string SurvivorCodeName = "Вцілілий #01";
@@ -289,6 +290,8 @@ namespace LastBlock.Core
                     if (inv.Slots[i] != null)
                         data.InventorySlots.Add(new SavedSlotEntry { SlotIndex = i, Item = inv.Slots[i].Clone() });
                 }
+                foreach (var bpId in inv.UnlockedBlueprints)
+                    data.UnlockedBlueprints.Add(bpId);
             }
 
             if (tel != null)

@@ -11,7 +11,8 @@ namespace LastBlock.World
         Deadwood = 1,
         SharpStones = 2,
         WildMushrooms = 3,
-        MedicinalHerbs = 4
+        MedicinalHerbs = 4,
+        ScrapMetal = 5
     }
 
     /// <summary>
@@ -87,6 +88,7 @@ namespace LastBlock.World
                 ForageResourceKind.SharpStones => "[E] Підібрати гостре каміння",
                 ForageResourceKind.WildMushrooms => "[E] Зрізати лісові гриби",
                 ForageResourceKind.MedicinalHerbs => "[E] Зібрати лікарські трави",
+                ForageResourceKind.ScrapMetal => "[E] Зібрати металобрухт зі звалища",
                 _ => "[E] Зібрати ресурс"
             };
         }
@@ -126,6 +128,12 @@ namespace LastBlock.World
                     baseRegrowHours = 32f;
                     toastUk = $"Зібрано лісові гриби (x{amount}). Підсмажте на вогнищі!";
                     break;
+                case ForageResourceKind.ScrapMetal:
+                    itemId = "scrap_metal";
+                    amount = Random.Range(1, 3);
+                    baseRegrowHours = 36f;
+                    toastUk = $"Зібрано металобрухт (x{amount}).";
+                    break;
                 default:
                     itemId = "medicinal_herbs";
                     amount = Random.Range(1, 3);
@@ -160,7 +168,8 @@ namespace LastBlock.World
         {
             if (!IsHarvested || DestroyWhenHarvested) return;
 
-            float rainBoost = (weather == WeatherType.LightRain || weather == WeatherType.ColdStorm) ? 2.0f : 1.0f;
+            bool rainHelps = Kind != ForageResourceKind.ScrapMetal && Kind != ForageResourceKind.SharpStones;
+            float rainBoost = rainHelps && (weather == WeatherType.LightRain || weather == WeatherType.ColdStorm) ? 2.0f : 1.0f;
             RegrowHoursRemaining -= elapsedGameHours * rainBoost;
             if (RegrowHoursRemaining <= 0f)
             {
@@ -182,6 +191,7 @@ namespace LastBlock.World
                 ForageResourceKind.SharpStones => "World/prop_sharp_stones",
                 ForageResourceKind.WildMushrooms => "World/prop_mushrooms",
                 ForageResourceKind.MedicinalHerbs => "World/prop_herbs",
+                ForageResourceKind.ScrapMetal => "World/prop_scrap_pile",
                 _ => "World/prop_berry_bush_full"
             };
 

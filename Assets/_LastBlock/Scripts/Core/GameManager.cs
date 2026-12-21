@@ -313,7 +313,7 @@ namespace LastBlock.Core
                         restoredSlots[se.SlotIndex] = se.Item;
                 }
             }
-            Player.Inventory.RestoreSavedState(data.HasBackpackEquipped, data.ActiveHotbarIndex, restoredSlots);
+            Player.Inventory.RestoreSavedState(data.HasBackpackEquipped, data.ActiveHotbarIndex, restoredSlots, data.UnlockedBlueprints);
 
             // Restore Health & Telemetry & Player Transform/Flashlight/Generator Carry
             Player.Health.RestoreSavedState(

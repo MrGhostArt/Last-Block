@@ -45,7 +45,7 @@ namespace LastBlock.World
         public string GetPromptUk()
         {
             if (Item?.Definition == null) return string.Empty;
-            return $"[E] Підібрати: {Item.Definition.NameUk} x{Item.Quantity}";
+            return $"[E] Підібрати: {Item.DisplayNameUk} x{Item.Quantity}";
         }
 
         public void Pickup(InventorySystem inv)

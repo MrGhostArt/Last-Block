@@ -846,9 +846,10 @@ namespace LastBlock.AI
             CurrentState = ZombieState.Dead;
             GameEvents.RaiseZombieNeutralized(Archetype, transform.position);
 
-            // Always leave persistent fallen corpse rotated along impact direction (with pocket loot ~50% of time)
+            // Always leave persistent fallen corpse rotated along impact direction (with pocket loot ~50% of time or blueprint drop)
+            bool dropBlueprint = Random.value < 0.18f;
             SpawnBloodSplatter(transform.position);
-            SpawnFallenCorpse(Random.value < 0.50f);
+            SpawnFallenCorpse(dropBlueprint || Random.value < 0.50f, dropBlueprint);
 
             Destroy(gameObject);
         }
@@ -866,7 +867,7 @@ namespace LastBlock.AI
             Destroy(go, 180f);
         }
 
-        private void SpawnFallenCorpse(bool withPocketLoot)
+        private void SpawnFallenCorpse(bool withPocketLoot, bool includeBlueprintNote = false)
         {
             var go = new GameObject("FallenInfectedCorpse");
             CityGenerator.ParentToRuntimeRoot(go);
@@ -905,6 +906,13 @@ namespace LastBlock.AI
                     cont.Items.Add(ItemInstance.Create("dirty_rag", Random.Range(1, 3)));
                     if (Random.value < 0.38f) cont.Items.Add(ItemInstance.Create("painkillers", 1));
                     if (Random.value < 0.28f) cont.Items.Add(ItemInstance.Create("ammo_9mm", Random.Range(4, 9)));
+                }
+
+                if (includeBlueprintNote)
+                {
+                    string bpId = CraftingSystem.GetRandomBlueprintForZombie(_player != null ? _player.Inventory : null);
+                    var bpItem = ItemInstance.Create("recipe_note", 1, bpId);
+                    if (bpItem != null) cont.Items.Add(bpItem);
                 }
             }
             Destroy(go, 240f);

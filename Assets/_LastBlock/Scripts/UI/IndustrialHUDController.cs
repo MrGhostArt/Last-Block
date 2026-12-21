@@ -787,7 +787,7 @@ namespace LastBlock.UI
             var eq = inv.GetActiveEquippedItem();
             if (eq?.Definition != null)
             {
-                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 10, 204, 22), eq.Definition.NameUk, _headerLabelStyle);
+                GUI.Label(new Rect(wInfoX, hotbarPanel.y + 10, 204, 22), eq.DisplayNameUk, _headerLabelStyle);
                 if (eq.Definition.Category == ItemCategory.RangedWeapon)
                 {
                     int reserve = inv.CountAmmo(eq.Definition.RequiredAmmo);
@@ -996,7 +996,7 @@ namespace LastBlock.UI
                 DrawSpriteGui(new Rect(iconBox.x + 6f, iconBox.y + 6f, 48f, 48f), selItem.Definition.GetIcon());
 
                 GUI.Label(new Rect(inspRect.x + 78f, inspRect.y + 8f, inspRect.width - 88f, 22f),
-                    $"{selItem.Definition.NameUk}  •  {selItem.TotalWeightKg:F2} кг (x{selItem.Quantity})", _headerLabelStyle);
+                    $"{selItem.DisplayNameUk}  •  {selItem.TotalWeightKg:F2} кг (x{selItem.Quantity})", _headerLabelStyle);
                 string extra = selItem.Definition.IsPerishable && selItem.FreshnessHoursRemaining > 0
                     ? $" | Свіж.: {selItem.FreshnessHoursRemaining:F1}г"
                     : selItem.Definition.HasDurability ? $" | Міцн.: {selItem.Durability:F0}/{selItem.Definition.MaxDurability:F0}" : "";
@@ -1021,7 +1021,8 @@ namespace LastBlock.UI
                     }
                     else
                     {
-                        if (GUI.Button(new Rect(inspRect.x + 10f + btnW + btnGap, btnY, btnW, 30f), "Використати", _buttonStyle))
+                        string useLabel = selItem.ItemId == "recipe_note" ? "Вивчити" : "Використати";
+                        if (GUI.Button(new Rect(inspRect.x + 10f + btnW + btnGap, btnY, btnW, 30f), useLabel, _buttonStyle))
                         {
                             UseSelectedSlot(player, _selectedInvSlot);
                         }
@@ -1034,7 +1035,8 @@ namespace LastBlock.UI
                 }
                 else
                 {
-                    if (GUI.Button(new Rect(inspRect.x + 10f, btnY, btnW, 30f), "Використати", _buttonStyle))
+                    string useLabel = selItem.ItemId == "recipe_note" ? "Вивчити" : "Використати";
+                    if (GUI.Button(new Rect(inspRect.x + 10f, btnY, btnW, 30f), useLabel, _buttonStyle))
                     {
                         UseSelectedSlot(player, _selectedInvSlot);
                     }
@@ -1204,7 +1206,7 @@ namespace LastBlock.UI
                     GUI.DrawTexture(row, _texPocketRecess);
                     DrawSpriteGui(new Rect(row.x + 8f, row.y + 8f, 40f, 40f), it.Definition.GetIcon());
                     GUI.Label(new Rect(row.x + 58f, row.y + 6f, row.width - 178f, 20f),
-                        $"{it.Definition.NameUk} x{it.Quantity} ({it.TotalWeightKg:F2} кг)", _headerLabelStyle);
+                        $"{it.DisplayNameUk} x{it.Quantity} ({it.TotalWeightKg:F2} кг)", _headerLabelStyle);
                     GUI.Label(new Rect(row.x + 58f, row.y + 27f, row.width - 178f, 22f), it.Definition.DescriptionUk, _smallLabelStyle);
 
                     if (GUI.Button(new Rect(row.xMax - 114f, row.y + 12f, 106f, 32f), "У рюкзак", _buttonStyle))
@@ -1243,9 +1245,11 @@ namespace LastBlock.UI
         private void DrawCraftingPanel(Rect area, PlayerController player)
         {
             string heatStatus = player.IsNearHeatSource ? "ВОГНИЩЕ ПОРУЧ (Активне)" : "Немає вогню поруч";
+            int unlockedBpCount = player.Inventory != null ? player.Inventory.UnlockedBlueprints.Count : 0;
+            int totalBpCount = CraftingSystem.Blueprints.Count;
             DrawSolidRect(new Rect(area.x + 2f, area.y + 2f, area.width - 4f, 44f), new Color(0.16f, 0.19f, 0.14f, 0.96f));
             DrawSolidRect(new Rect(area.x + 2f, area.y + 44f, area.width - 4f, 2f), new Color(0.46f, 0.50f, 0.36f, 0.85f));
-            GUI.Label(new Rect(area.x + 16, area.y + 12, 300, 22), "ПОЛЬОВА МАЙСТЕРНЯ ТА КРАФТ", _headerLabelStyle);
+            GUI.Label(new Rect(area.x + 16, area.y + 12, 310, 22), $"ПОЛЬОВА МАЙСТЕРНЯ • СХЕМИ {unlockedBpCount}/{totalBpCount}", _headerLabelStyle);
             DrawStatusPill(new Rect(area.xMax - 224f, area.y + 10f, 210f, 24f), heatStatus,
                 player.IsNearHeatSource ? GameConstants.MoodleGreen : GameConstants.ColorConcrete);
 
@@ -1255,25 +1259,40 @@ namespace LastBlock.UI
                 CraftingSystem.TryRepairEquippedWeapon(player.Inventory);
             }
 
-            var recipes = CraftingSystem.Recipes;
+            var allRecipes = CraftingSystem.Recipes;
+            var orderedRecipes = new List<CraftRecipe>(allRecipes.Count);
+            for (int i = 0; i < allRecipes.Count; i++)
+                if (CraftingSystem.IsRecipeUnlocked(allRecipes[i], player.Inventory))
+                    orderedRecipes.Add(allRecipes[i]);
+            for (int i = 0; i < allRecipes.Count; i++)
+                if (!CraftingSystem.IsRecipeUnlocked(allRecipes[i], player.Inventory))
+                    orderedRecipes.Add(allRecipes[i]);
+
             float viewY = area.y + 94f;
             float viewH = area.height - 108f;
             Rect viewRect = new Rect(area.x + 12f, viewY, area.width - 24f, viewH);
-            Rect contentRect = new Rect(0, 0, viewRect.width - 22f, recipes.Count * 82f + 10f);
+            Rect contentRect = new Rect(0, 0, viewRect.width - 22f, orderedRecipes.Count * 82f + 10f);
             _craftScroll = GUI.BeginScrollView(viewRect, _craftScroll, contentRect);
 
-            for (int i = 0; i < recipes.Count; i++)
+            for (int i = 0; i < orderedRecipes.Count; i++)
             {
-                var r = recipes[i];
+                var r = orderedRecipes[i];
+                bool unlocked = CraftingSystem.IsRecipeUnlocked(r, player.Inventory);
                 Rect card = new Rect(4, i * 82f, contentRect.width - 8f, 76f);
-                bool canMake = CraftingSystem.CanCraft(r, player.Inventory, player.IsNearHeatSource, out string failReason);
+                string failReason;
+                bool canMake = CraftingSystem.CanCraft(r, player.Inventory, player.IsNearHeatSource, out failReason);
+                if (!unlocked) canMake = false;
+
+                Color prevColor = GUI.color;
+                if (!unlocked) GUI.color = new Color(0.66f, 0.68f, 0.72f, 0.85f);
                 GUI.DrawTexture(card, canMake ? _texPocketSelected : _texPocketRecess);
 
                 var resDef = ItemDatabase.Get(r.ResultItemId);
                 if (resDef != null)
                     DrawSpriteGui(new Rect(card.x + 8, card.y + 14, 46, 46), resDef.GetIcon());
 
-                GUI.Label(new Rect(card.x + 62, card.y + 6, card.width - 182f, 20), r.TitleUk, _headerLabelStyle);
+                string titleLabel = unlocked ? r.TitleUk : $"[ЗАБЛОКОВАНО] {r.TitleUk}";
+                GUI.Label(new Rect(card.x + 62, card.y + 6, card.width - 182f, 20), titleLabel, _headerLabelStyle);
 
                 string ingText = "";
                 for (int k = 0; k < r.Ingredients.Count; k++)
@@ -1282,15 +1301,22 @@ namespace LastBlock.UI
                     var d = ItemDatabase.Get(ing.ItemId);
                     ingText += $"{(k > 0 ? " + " : "")}{d?.NameUk ?? ing.ItemId} ({player.Inventory.CountItem(ing.ItemId)}/{ing.Count})";
                 }
+                if (!string.IsNullOrEmpty(r.RequiredToolItemId))
+                    ingText += $" [{CraftingSystem.FormatToolRequirementUk(r.RequiredToolItemId)}]";
                 if (r.RequiresHeatSource) ingText += " [Вогонь]";
 
                 GUI.Label(new Rect(card.x + 62, card.y + 26, card.width - 182f, 44),
-                    $"{ingText}\n{(canMake ? r.DescriptionUk : failReason)}", _smallWrapStyle);
+                    unlocked ? $"{ingText}\n{(canMake ? r.DescriptionUk : failReason)}" : $"{failReason}\n{ingText}",
+                    _smallWrapStyle);
 
-                if (GUI.Button(new Rect(card.xMax - 112f, card.y + 20, 102, 36), "Створити", _buttonStyle))
+                bool prevEnabled = GUI.enabled;
+                GUI.enabled = unlocked;
+                if (GUI.Button(new Rect(card.xMax - 112f, card.y + 20, 102, 36), unlocked ? "Створити" : "Закрито", _buttonStyle))
                 {
                     CraftingSystem.ExecuteCraft(r, player.Inventory, player.IsNearHeatSource);
                 }
+                GUI.enabled = prevEnabled;
+                GUI.color = prevColor;
             }
 
             GUI.EndScrollView();
@@ -1546,6 +1572,20 @@ namespace LastBlock.UI
                     Execute = () =>
                     {
                         if (h.SutureZone(zone)) inv.ConsumeItem("suture_kit", 1);
+                        else GameEvents.RaiseToast("У цій зоні немає глибоких ран для швів.", MoodleSeverity.Yellow);
+                    }
+                });
+            }
+
+            int threadCount = inv.CountItem("thread");
+            if (threadCount >= 2)
+            {
+                list.Add(new MedContextAction
+                {
+                    Label = $"Зашити нитками (2/{threadCount}) [!]",
+                    Execute = () =>
+                    {
+                        if (h.SutureZoneWithThread(zone)) inv.ConsumeItem("thread", 2);
                         else GameEvents.RaiseToast("У цій зоні немає глибоких ран для швів.", MoodleSeverity.Yellow);
                     }
                 });

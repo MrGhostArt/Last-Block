@@ -78,8 +78,10 @@ namespace LastBlock.Player
         private float _grabSlowTimer;
         private float _blockToastCooldown;
         private float _unarmedAttackVisualTimer;
+        private float _currentFovAngle = GameConstants.FovDayAngleDegrees;
         private readonly HashSet<int> _discoveredBuildings = new HashSet<int>();
 
+        public bool IsInLitRoom { get; private set; }
         public bool IsGrabbedByZombie => _grabSlowTimer > 0.01f;
         public float PostHitGraceRemaining => _postHitGraceTimer;
 
@@ -153,8 +155,8 @@ namespace LastBlock.Player
             _flashlight = flGo.AddComponent<Light2D>();
             _flashlight.lightType = Light2D.LightType.Point;
             _flashlight.color = new Color(0.95f, 0.94f, 0.84f, 1f);
-            _flashlight.pointLightInnerAngle = 38f;
-            _flashlight.pointLightOuterAngle = 84f;
+            _flashlight.pointLightInnerAngle = 52f;
+            _flashlight.pointLightOuterAngle = 112f;
             _flashlight.pointLightInnerRadius = 2.0f;
             _flashlight.pointLightOuterRadius = 13.5f;
             _flashlight.intensity = 1.25f;
@@ -205,6 +207,8 @@ namespace LastBlock.Player
             _postHitGraceTimer = 0f;
             _grabSlowTimer = 0f;
             _blockToastCooldown = 0f;
+            _currentFovAngle = GameConstants.FovDayAngleDegrees;
+            IsInLitRoom = false;
 
             Health.ResetFullHealth();
             Inventory.PopulateStarterLoadout();
@@ -518,13 +522,29 @@ namespace LastBlock.Player
             if (_fov != null)
             {
                 float range = GameConstants.FovViewDistance;
+                float targetAngle = GameConstants.FovDayAngleDegrees;
                 var gm = GameManager.Instance;
                 if (gm != null)
                 {
-                    if (gm.CurrentWeather == WeatherType.DenseFog) range *= 0.68f;
-                    if (gm.IsNightTime && !IsFlashlightOn) range *= 0.65f;
+                    float daylight01 = gm.Lighting != null
+                        ? Mathf.InverseLerp(0.18f, 0.80f, gm.Lighting.CurrentAmbientBrightness)
+                        : (gm.IsNightTime ? 0f : 1f);
+
+                    targetAngle = Mathf.Lerp(GameConstants.FovNightAngleDegrees, GameConstants.FovDayAngleDegrees, daylight01);
+                    if (IsInLitRoom)
+                        targetAngle = Mathf.Max(targetAngle, GameConstants.FovNightLitRoomAngleDegrees);
+                    if (IsFlashlightOn)
+                        targetAngle = Mathf.Max(targetAngle, GameConstants.FovNightFlashlightAngleDegrees);
+
+                    if (gm.CurrentWeather == WeatherType.DenseFog)
+                        range *= 0.68f;
+                    if (!IsFlashlightOn && !IsInLitRoom)
+                        range *= Mathf.Lerp(0.65f, 1.0f, daylight01);
                 }
-                _fov.SetVisionParameters(AimDirection, range);
+
+                float blend = 1f - Mathf.Exp(-7.5f * Time.deltaTime);
+                _currentFovAngle = Mathf.Lerp(_currentFovAngle, targetAngle, blend);
+                _fov.SetVisionParameters(AimDirection, range, _currentFovAngle);
             }
         }
 
@@ -538,6 +558,7 @@ namespace LastBlock.Player
 
             int bId = standingCell != null ? standingCell.BuildingId : -1;
             IsIndoors = bId >= 0;
+            IsInLitRoom = false;
             CurrentBuildingNameUk = string.Empty;
             PeekedBuildingNameUk = string.Empty;
 
@@ -547,6 +568,7 @@ namespace LastBlock.Player
             if (AudioManager.Instance != null)
                 AudioManager.Instance.SetIndoorState(IsIndoors);
 
+            bool cityPowerOnline = GameManager.Instance != null && GameManager.Instance.IsPowerGridOnline;
             for (int i = 0; i < _city.Buildings.Count; i++)
             {
                 var b = _city.Buildings[i];
@@ -556,6 +578,9 @@ namespace LastBlock.Player
                 if (insideThis)
                 {
                     CurrentBuildingNameUk = b.NameUk;
+                    bool hasPower = cityPowerOnline || (b.LocalGenerator != null && b.LocalGenerator.IsActive);
+                    if (hasPower && b.LightsSwitchedOn && (b.InteriorLights.Count > 0 || b.LightSwitches.Count > 0))
+                        IsInLitRoom = true;
                     if (_discoveredBuildings.Add(b.Id))
                     {
                         GameEvents.RaiseToast($"Відкрито локацію: {b.NameUk}", MoodleSeverity.Green);
@@ -1048,6 +1073,20 @@ namespace LastBlock.Player
                     return false;
 
                 case ItemCategory.LoreNote:
+                    if (item.ItemId == "recipe_note")
+                    {
+                        string bpId = item.CustomNoteId;
+                        string bpTitle = CraftingSystem.GetBlueprintDisplayNameUk(bpId);
+                        if (Inventory.UnlockBlueprint(bpId))
+                        {
+                            Inventory.RemoveSlotAt(slotIndex, 1);
+                            if (AudioManager.Instance != null) AudioManager.Instance.PlayUi("bandage_wrap", 0.45f);
+                            GameEvents.RaiseToast($"Вивчено {bpTitle}! Нові рецепти відкрито у [C] Крафт.", MoodleSeverity.Green);
+                            return true;
+                        }
+                        GameEvents.RaiseToast($"Ви вже знаєте: {bpTitle}.", MoodleSeverity.Yellow);
+                        return false;
+                    }
                     openedNote = ItemDatabase.GetLoreNote(item.CustomNoteId);
                     GameEvents.RaiseLoreNoteRead(openedNote.id);
                     if (AudioManager.Instance != null) AudioManager.Instance.PlayUi("bandage_wrap", 0.35f);
@@ -1568,6 +1607,7 @@ namespace LastBlock.Player
                         : eq.ItemId == "hammer" ? "Entities/player_hammer"
                         : eq.ItemId == "stone_hammer" ? "Entities/player_stone_hammer"
                         : eq.ItemId == "crowbar" ? "Entities/player_crowbar"
+                        : eq.ItemId == "wooden_spear" ? "Entities/player_spear"
                         : "Entities/player_melee";
                 }
                 else if (eq.Definition.Category == ItemCategory.RangedWeapon)

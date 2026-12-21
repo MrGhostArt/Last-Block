@@ -279,6 +279,8 @@ namespace LastBlock.Tests
                 }
             }
             Assert.IsNotNull(hammerRecipe);
+            Assert.IsFalse(CraftingSystem.CanCraft(hammerRecipe, inv, false, out _), "Stone hammer must be locked until primitive tools blueprint is learned.");
+            Assert.IsTrue(inv.UnlockBlueprint(CraftingSystem.BpPrimitiveTools));
             Assert.IsTrue(CraftingSystem.ExecuteCraft(hammerRecipe, inv, false));
             Assert.IsTrue(CraftingSystem.HasAnyWorkingTool(inv, "hammer|stone_hammer", out _));
 
@@ -673,6 +675,78 @@ namespace LastBlock.Tests
 
             UnityEngine.Object.DestroyImmediate(hGo);
             UnityEngine.Object.DestroyImmediate(cGo);
+        }
+
+        [Test]
+        public void DynamicFoV_Threads_Blueprints_And_ScrapForaging_WorkEndToEnd()
+        {
+            Assert.AreEqual(145f, GameConstants.FovDayAngleDegrees, 0.01f);
+            Assert.AreEqual(75f, GameConstants.FovNightAngleDegrees, 0.01f);
+            Assert.AreEqual(115f, GameConstants.FovNightFlashlightAngleDegrees, 0.01f);
+            Assert.AreEqual(140f, GameConstants.FovNightLitRoomAngleDegrees, 0.01f);
+
+            // Verify every recipe's RequiredBlueprintId (if set) exists in CraftingSystem.Blueprints
+            foreach (var r in CraftingSystem.Recipes)
+            {
+                if (!string.IsNullOrEmpty(r.RequiredBlueprintId))
+                {
+                    Assert.IsNotNull(CraftingSystem.GetBlueprint(r.RequiredBlueprintId),
+                        $"Recipe {r.Id} references unknown blueprint {r.RequiredBlueprintId}");
+                }
+            }
+
+            if (!CanInstantiateUnityGameObjects())
+                return;
+
+            var go = new GameObject("TestBlueprintSurvivor");
+            var inv = go.AddComponent<InventorySystem>();
+            var health = go.AddComponent<AnatomicalHealthSystem>();
+            inv.ClearInventory();
+            health.ResetFullHealth();
+
+            // 1. Elementary rag -> threads works immediately without blueprint
+            inv.TryAddItem(ItemInstance.Create("dirty_rag", 1));
+            var threadRecipe = System.Linq.Enumerable.First(CraftingSystem.Recipes, r => r.Id == "unravel_rag_to_thread");
+            Assert.IsTrue(CraftingSystem.ExecuteCraft(threadRecipe, inv, false));
+            Assert.AreEqual(3, inv.CountItem("thread"));
+
+            // 2. Wooden spear is locked until BpSpear is learned, then crafts cleanly
+            inv.TryAddItem(ItemInstance.Create("wood_branch", 2));
+            inv.TryAddItem(ItemInstance.Create("sharp_stone", 1));
+            inv.TryAddItem(ItemInstance.Create("knife", 1));
+            var spearRecipe = System.Linq.Enumerable.First(CraftingSystem.Recipes, r => r.Id == "craft_wooden_spear");
+            Assert.IsFalse(CraftingSystem.CanCraft(spearRecipe, inv, false, out _));
+            inv.UnlockBlueprint(CraftingSystem.BpSpear);
+            Assert.IsTrue(CraftingSystem.ExecuteCraft(spearRecipe, inv, false));
+            Assert.AreEqual(1, inv.CountItem("wooden_spear"));
+
+            // 3. Scrap metal foraging yields scrap_metal
+            var scrapGo = new GameObject("TestScrapNode");
+            scrapGo.AddComponent<SpriteRenderer>();
+            var node = scrapGo.AddComponent<ForageableNode>();
+            node.InitializeNode(ForageResourceKind.ScrapMetal, false);
+            Assert.IsTrue(node.TryHarvest(inv));
+            Assert.GreaterOrEqual(inv.CountItem("scrap_metal"), 1);
+
+            // 4. Dynamic FoV narrowing to 75 deg hides targets at 50 deg off-axis, 145 deg reveals them
+            var grid = new WorldGrid(20, 20);
+            var viewerGo = new GameObject("ViewerDyn");
+            viewerGo.transform.position = new Vector3(5f, 5f, 0f);
+            var fovGo = new GameObject("FovDyn");
+            fovGo.AddComponent<MeshFilter>();
+            fovGo.AddComponent<MeshRenderer>();
+            var fov = fovGo.AddComponent<FieldOfView2D>();
+            fov.Bind(grid, viewerGo.transform);
+            Vector2 target50Deg = new Vector2(5f + Mathf.Cos(50f * Mathf.Deg2Rad) * 5f, 5f + Mathf.Sin(50f * Mathf.Deg2Rad) * 5f);
+            fov.SetVisionParameters(Vector2.right, 14f, GameConstants.FovNightAngleDegrees);
+            Assert.IsFalse(fov.IsWorldPointVisible(target50Deg));
+            fov.SetVisionParameters(Vector2.right, 14f, GameConstants.FovDayAngleDegrees);
+            Assert.IsTrue(fov.IsWorldPointVisible(target50Deg));
+
+            UnityEngine.Object.DestroyImmediate(fovGo);
+            UnityEngine.Object.DestroyImmediate(viewerGo);
+            UnityEngine.Object.DestroyImmediate(scrapGo);
+            UnityEngine.Object.DestroyImmediate(go);
         }
     }
 }
