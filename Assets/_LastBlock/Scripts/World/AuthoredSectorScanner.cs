@@ -521,6 +521,10 @@ namespace LastBlock.World
                     var oldBox = go.GetComponent<BoxCollider2D>();
                     if (oldBox != null) UnityEngine.Object.DestroyImmediate(oldBox);
                     go.layer = GameConstants.LayerDefault;
+                    var triggerCol = go.GetComponent<CircleCollider2D>();
+                    if (triggerCol == null) triggerCol = go.AddComponent<CircleCollider2D>();
+                    triggerCol.isTrigger = true;
+                    triggerCol.radius = 0.48f;
                     var fn = go.GetOrAddComponent<ForageableNode>();
                     fn.Kind = ForageResourceKind.ScrapMetal;
                     fn.RefreshVisual();

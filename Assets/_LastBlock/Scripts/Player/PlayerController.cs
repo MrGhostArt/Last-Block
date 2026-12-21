@@ -1076,6 +1076,11 @@ namespace LastBlock.Player
                     if (item.ItemId == "recipe_note")
                     {
                         string bpId = item.CustomNoteId;
+                        if (string.IsNullOrEmpty(bpId))
+                        {
+                            GameEvents.RaiseToast("Ця записка-схема пошкоджена або порожня.", MoodleSeverity.Yellow);
+                            return false;
+                        }
                         string bpTitle = CraftingSystem.GetBlueprintDisplayNameUk(bpId);
                         if (Inventory.UnlockBlueprint(bpId))
                         {

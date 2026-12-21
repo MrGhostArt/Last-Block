@@ -1249,7 +1249,7 @@ namespace LastBlock.UI
             int totalBpCount = CraftingSystem.Blueprints.Count;
             DrawSolidRect(new Rect(area.x + 2f, area.y + 2f, area.width - 4f, 44f), new Color(0.16f, 0.19f, 0.14f, 0.96f));
             DrawSolidRect(new Rect(area.x + 2f, area.y + 44f, area.width - 4f, 2f), new Color(0.46f, 0.50f, 0.36f, 0.85f));
-            GUI.Label(new Rect(area.x + 16, area.y + 12, 310, 22), $"ПОЛЬОВА МАЙСТЕРНЯ • СХЕМИ {unlockedBpCount}/{totalBpCount}", _headerLabelStyle);
+            GUI.Label(new Rect(area.x + 16, area.y + 12, area.width - 248f, 22), $"МАЙСТЕРНЯ • СХЕМИ {unlockedBpCount}/{totalBpCount}", _headerLabelStyle);
             DrawStatusPill(new Rect(area.xMax - 224f, area.y + 10f, 210f, 24f), heatStatus,
                 player.IsNearHeatSource ? GameConstants.MoodleGreen : GameConstants.ColorConcrete);
 
@@ -1271,14 +1271,16 @@ namespace LastBlock.UI
             float viewY = area.y + 94f;
             float viewH = area.height - 108f;
             Rect viewRect = new Rect(area.x + 12f, viewY, area.width - 24f, viewH);
-            Rect contentRect = new Rect(0, 0, viewRect.width - 22f, orderedRecipes.Count * 82f + 10f);
+            const float cardH = 90f;
+            const float cardStride = 96f;
+            Rect contentRect = new Rect(0, 0, viewRect.width - 22f, orderedRecipes.Count * cardStride + 10f);
             _craftScroll = GUI.BeginScrollView(viewRect, _craftScroll, contentRect);
 
             for (int i = 0; i < orderedRecipes.Count; i++)
             {
                 var r = orderedRecipes[i];
                 bool unlocked = CraftingSystem.IsRecipeUnlocked(r, player.Inventory);
-                Rect card = new Rect(4, i * 82f, contentRect.width - 8f, 76f);
+                Rect card = new Rect(4, i * cardStride, contentRect.width - 8f, cardH);
                 string failReason;
                 bool canMake = CraftingSystem.CanCraft(r, player.Inventory, player.IsNearHeatSource, out failReason);
                 if (!unlocked) canMake = false;
@@ -1289,7 +1291,7 @@ namespace LastBlock.UI
 
                 var resDef = ItemDatabase.Get(r.ResultItemId);
                 if (resDef != null)
-                    DrawSpriteGui(new Rect(card.x + 8, card.y + 14, 46, 46), resDef.GetIcon());
+                    DrawSpriteGui(new Rect(card.x + 8, card.y + 22, 46, 46), resDef.GetIcon());
 
                 string titleLabel = unlocked ? r.TitleUk : $"[ЗАБЛОКОВАНО] {r.TitleUk}";
                 GUI.Label(new Rect(card.x + 62, card.y + 6, card.width - 182f, 20), titleLabel, _headerLabelStyle);
@@ -1305,13 +1307,13 @@ namespace LastBlock.UI
                     ingText += $" [{CraftingSystem.FormatToolRequirementUk(r.RequiredToolItemId)}]";
                 if (r.RequiresHeatSource) ingText += " [Вогонь]";
 
-                GUI.Label(new Rect(card.x + 62, card.y + 26, card.width - 182f, 44),
+                GUI.Label(new Rect(card.x + 62, card.y + 26, card.width - 182f, 58),
                     unlocked ? $"{ingText}\n{(canMake ? r.DescriptionUk : failReason)}" : $"{failReason}\n{ingText}",
                     _smallWrapStyle);
 
                 bool prevEnabled = GUI.enabled;
                 GUI.enabled = unlocked;
-                if (GUI.Button(new Rect(card.xMax - 112f, card.y + 20, 102, 36), unlocked ? "Створити" : "Закрито", _buttonStyle))
+                if (GUI.Button(new Rect(card.xMax - 112f, card.y + 27, 102, 36), unlocked ? "Створити" : "Закрито", _buttonStyle))
                 {
                     CraftingSystem.ExecuteCraft(r, player.Inventory, player.IsNearHeatSource);
                 }
